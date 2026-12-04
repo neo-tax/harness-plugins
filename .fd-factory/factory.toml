@@ -26,7 +26,7 @@ GOTOOLCHAIN = "local"
 # No [install]: go.sum changes need the proxy, which the sandbox cannot reach either way.
 
 [follow_ups]
-teams = ["PLAT"]
+teams = ["AIT"]
 
 # No [ci]: CI is GitHub Actions only, which the factory does not read yet (FAC-19).
 
