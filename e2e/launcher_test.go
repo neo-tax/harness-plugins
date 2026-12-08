@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/neo-tax/harness-plugins/internal/fakeingest"
 )
 
 const releaseURL = "https://github.com/$repo/releases/download"
@@ -146,6 +148,13 @@ func TestLauncherDownloadsVerifiesAndExecs(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(data, "bin/neo-tax-agent-v9.9.9")); err != nil {
 				t.Fatal(err)
 			}
+			// @spec: claude-code-telemetry-export#stable-helper-path
+			if target, err := os.Readlink(filepath.Join(data, "bin/neo-tax-agent")); err != nil || target != "neo-tax-agent-v9.9.9" {
+				t.Fatalf("stable link: %q, %v", target, err)
+			}
+			if out, err := exec.Command(filepath.Join(data, "bin/neo-tax-agent"), "otel-headers").Output(); err != nil || strings.TrimSpace(string(out)) != "ran otel-headers" {
+				t.Fatalf("running the stable link: %q, %v", out, err)
+			}
 
 			// The cached binary is reused without another download.
 			if out, _, err := runLauncher(t, launcher, data); err != nil || strings.TrimSpace(out) != "ran hook Stop" || rel.count() != 2 {
@@ -196,5 +205,44 @@ func TestLauncherRejectsUnverifiedBinary(t *testing.T) {
 				t.Fatalf("left %d files in the cache", len(entries))
 			}
 		})
+	}
+}
+
+// A telemetry headers helper runs the stable link outside any hook, with no
+// plugin environment: the agent finds its data directory from where it is
+// installed.
+// @spec: claude-code-telemetry-export#stable-helper-path
+// @spec: claude-code-telemetry-export#otel-headers-command
+func TestOtelHeadersThroughStableLink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stable link is not made on Windows")
+	}
+	srv := httptest.NewServer(fakeingest.New(fakeingest.Options{}))
+	defer srv.Close()
+	data := t.TempDir()
+	bin := filepath.Join(data, "bin")
+	os.MkdirAll(bin, 0o700)
+	b, err := os.ReadFile(agentBin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(bin, "neo-tax-agent-v9.9.9"), b, 0o755)
+	os.Symlink("neo-tax-agent-v9.9.9", filepath.Join(bin, "neo-tax-agent"))
+
+	login := exec.Command(agentBin, "login", "--data-dir", data, "--server", srv.URL, "--token-stdin", "--email", "e@example.com")
+	login.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "NEO_TAX_NO_BROWSER=1"}
+	login.Stdin = strings.NewReader("t\n")
+	if out, err := login.CombinedOutput(); err != nil {
+		t.Fatalf("login: %v: %s", err, out)
+	}
+
+	helper := exec.Command(filepath.Join(bin, "neo-tax-agent"), "otel-headers")
+	helper.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}
+	out, err := helper.Output()
+	if err != nil {
+		t.Fatalf("otel-headers: %v", err)
+	}
+	if !strings.HasPrefix(string(out), `{"Authorization":"Bearer ntc_`) {
+		t.Fatalf("stdout %q", out)
 	}
 }

@@ -58,6 +58,29 @@ func (c *Client) Send(ctx context.Context, events []json.RawMessage) (contract.I
 	return out, err
 }
 
+// TelemetryCredential trades the device key for a short-lived credential the
+// harness's own OTLP export authenticates with.
+//
+// @spec: session-event-wire-contract#telemetry-credential-exchange
+func (c *Client) TelemetryCredential(ctx context.Context) (contract.TelemetryCredentialResponse, error) {
+	var out contract.TelemetryCredentialResponse
+	body, err := json.Marshal(contract.TelemetryCredentialRequest{ContractVersion: contract.Version})
+	if err != nil {
+		return out, err
+	}
+	var raw json.RawMessage
+	if err := do(ctx, c.HTTP, endpoint(c.BaseURL, "/v1/telemetry-credentials"), c.DeviceKey, body, &raw); err != nil {
+		return out, err
+	}
+	if err := contract.ValidateTelemetryCredentialResponse(raw); err != nil {
+		return out, fmt.Errorf("telemetry credential: malformed response: %s", contract.ErrorClass(err))
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return out, fmt.Errorf("telemetry credential: malformed response: %w", err)
+	}
+	return out, nil
+}
+
 // Enroll exchanges an enrollment token for a device key.
 func Enroll(ctx context.Context, hc *http.Client, baseURL string, req contract.EnrollmentRequest) (contract.EnrollmentResponse, error) {
 	var out contract.EnrollmentResponse

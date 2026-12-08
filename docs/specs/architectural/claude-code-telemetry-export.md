@@ -5,13 +5,18 @@ owner:
   - Firas Abuzaid
 created: 2026-11-02
 updated: 2026-12-07
-version: 17
+version: 18
 affects:
   - deploy/claude-code/*
   - internal/fakeingest/otlp*.go
   - cmd/fake-ingest/*.go
   - scripts/dev.sh
   - internal/allowlist/telemetry_statement.go
+  - internal/telemetry/*.go
+  - internal/enroll/enroll.go
+  - cmd/neo-tax-agent/main.go
+  - plugins/claude-code/bin/neo-tax-agent
+  - e2e/launcher_test.go
   - internal/allowlist/statement.go
   - PRIVACY.md
 ---
@@ -38,7 +43,7 @@ v0.1 sends Claude Code's own export directly, through managed settings, under th
 
 ### Local testing
 
-- `fake-ingest-accepts-otlp`(tested): The fake ingest server accepts OTLP/JSON log and metric export requests at `/otlp/v1/logs` and `/otlp/v1/metrics`, under any ingest key it was started with (any key when none was given) and never under a device key, with `otlp-ingest#authenticate-first`, `#json-accepted`, `#gzip-accepted`, and `#malformed-request-refused`, and records every log record and metric data point unfiltered, so the plugin and a harness's own telemetry can run end to end against one local server.
+- `fake-ingest-accepts-otlp`(tested): The fake ingest server accepts OTLP/JSON log and metric export requests at `/otlp/v1/logs` and `/otlp/v1/metrics`, under any ingest key it was started with (any key when none was given) or an unexpired telemetry credential it issued to a device that is not revoked, and never under a device key or an expired or revoked telemetry credential, recording the credential's device id on each record it accepts under one, with `otlp-ingest#authenticate-first`, `#json-accepted`, `#gzip-accepted`, and `#malformed-request-refused`, and records every log record and metric data point unfiltered, so the plugin and a harness's own telemetry can run end to end against one local server.
 - `dev-stack-exports-telemetry`(built): The local dev stack runs Claude Code with its telemetry exporting logs and metrics to the fake ingest server, beside the plugin, with the exporter settings `managed-settings-exporter` names, repository attributes included, apart from the endpoint and key.
   - status-reason: `scripts/dev.sh claude` sets the exporter environment; exercised by hand against a real Claude Code, which no automated test runs
 - `dev-stack-clears-inherited-telemetry`(built): Before setting its own telemetry environment, the dev stack clears every `OTEL_*` and `CLAUDE_CODE_OTEL_*` variable and `CLAUDE_CODE_ENABLE_TELEMETRY` inherited from the shell, so a dev session never exports to a collector the engineer's shell names and never turns on content logging the fake would store; it warns when a managed settings file sets telemetry, which it cannot override.
@@ -53,7 +58,10 @@ v0.1 sends Claude Code's own export directly, through managed settings, under th
 From v1.0 Claude Code's export authenticates as the device that sent it, through the agent, instead of with the organization's static ingest key. The credential's lifetime and scope on the server are `otlp-ingest#telemetry-credential-lifetime` and `#telemetry-credential-scope`.
 
 - `device-bound-telemetry`(approved): The managed settings Neo.Tax ships set `otelHeadersHelper` to the agent's `otel-headers` command and carry no ingest key, so each machine's export authenticates with a telemetry credential bound to its device.
-- `otel-headers-command`(approved): The agent's `otel-headers` command prints a JSON object whose only member is an `Authorization` header holding a bearer telemetry credential, obtained by presenting the device key to Neo.Tax on every run and cached in the plugin data directory; when Neo.Tax cannot be reached it prints the cached credential if that has not expired, and it prints nothing and exits non-zero when the device is not enrolled, needs re-enrollment, or cannot reach Neo.Tax and holds no unexpired credential.
+- `otel-headers-command`(tested): The agent's `otel-headers` command prints a JSON object whose only member is an `Authorization` header holding a bearer telemetry credential, obtained by presenting the device key to Neo.Tax on every run and cached in the plugin data directory; when Neo.Tax cannot be reached it prints the cached credential if that has not expired, and it prints nothing and exits non-zero when the device is not enrolled, needs re-enrollment, or cannot reach Neo.Tax and holds no unexpired credential.
+  - status-reason: `neo-tax-agent otel-headers` in cmd/neo-tax-agent/main.go over internal/telemetry/credential.go, which posts to `{ingest_base_url}/v1/telemetry-credentials` (`session-event-wire-contract#telemetry-credential-exchange`); a 401 or 403 there marks the device as needing re-enrollment, as on `/v1/events`, and a new login deletes the cache. Tested in internal/telemetry/credential_test.go, cmd/neo-tax-agent/main_test.go, and e2e/launcher_test.go against the fake ingest server. The server half is platform-new #5743, still open; whether Claude Code expands `$HOME` in the helper command has not been checked by hand
+- `stable-helper-path`(tested): The launcher keeps `bin/neo-tax-agent` in the plugin data directory linked to the current version's binary, replacing the link by a rename, and a binary run from that directory with no data directory given and no plugin environment uses the plugin data directory it is installed in, so a helper setting that names the link survives plugin updates and needs no environment of its own.
+  - status-reason: plugins/claude-code/bin/neo-tax-agent makes the link (not on Windows, where the launcher does not run), and `executableDataDir` in cmd/neo-tax-agent/main.go finds the directory; TestLauncherDownloadsVerifiesAndExecs checks the link and TestOtelHeadersThroughStableLink runs otel-headers through it with an empty environment
 
 ## Design Notes
 

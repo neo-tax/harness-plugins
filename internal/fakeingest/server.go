@@ -45,6 +45,12 @@ type Options struct {
 	// RecordOTLP, when set, receives one JSON line per OTLP log record or
 	// metric data point received.
 	RecordOTLP io.Writer
+	// TelemetryCredentialTTL is how long an issued telemetry credential is
+	// accepted. Defaults to an hour, as Neo.Tax's.
+	TelemetryCredentialTTL time.Duration
+	// Now is the clock telemetry credential expiry is judged by. Defaults to
+	// time.Now.
+	Now func() time.Time
 }
 
 // Fault modes the server can be instructed to return.
@@ -83,6 +89,9 @@ type Server struct {
 	otlpRecords []json.RawMessage
 	fault       string
 	faultLeft   int
+
+	telemetryCredentials map[string]*telemetryCredential
+	issuedCredentials    int
 }
 
 // New returns a fake ingest server.
@@ -90,9 +99,17 @@ func New(opts Options) *Server {
 	if opts.StallFor == 0 {
 		opts.StallFor = 30 * time.Second
 	}
-	s := &Server{opts: opts, mux: http.NewServeMux(), byKey: map[string]*device{}, seen: map[string]int{}, owners: newOwners()}
+	if opts.TelemetryCredentialTTL == 0 {
+		opts.TelemetryCredentialTTL = time.Hour
+	}
+	s := &Server{
+		opts: opts, mux: http.NewServeMux(), byKey: map[string]*device{}, seen: map[string]int{}, owners: newOwners(),
+		telemetryCredentials: map[string]*telemetryCredential{},
+	}
 	s.mux.HandleFunc("POST /v1/enroll", s.enroll)
 	s.mux.HandleFunc("POST /v1/events", s.ingest)
+	s.mux.HandleFunc("POST /v1/telemetry-credentials", s.issueTelemetryCredential)
+	s.mux.HandleFunc("GET /_fake/telemetry-credentials", s.listTelemetryCredentials)
 	s.mux.HandleFunc("POST /otlp/v1/logs", s.otlp(signalLogs))
 	s.mux.HandleFunc("POST /otlp/v1/metrics", s.otlp(signalMetrics))
 	s.mux.HandleFunc("GET /_fake/otlp", s.listOTLP)
@@ -104,6 +121,13 @@ func New(opts Options) *Server {
 	s.mux.HandleFunc("POST /_fake/devices/{id}/revoke", s.deviceFlag(func(d *device) { d.revoked = true }))
 	s.mux.HandleFunc("POST /_fake/devices/{id}/forbid", s.deviceFlag(func(d *device) { d.forbidden = true }))
 	return s
+}
+
+func (s *Server) now() time.Time {
+	if s.opts.Now != nil {
+		return s.opts.Now()
+	}
+	return time.Now()
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }

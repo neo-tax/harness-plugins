@@ -3,7 +3,7 @@
 // The schemas are the source of truth; the Go types follow them.
 //
 // @spec: session-event-wire-contract#schema-is-source-of-truth
-// @spec: session-event-wire-contract#four-schema-documents
+// @spec: session-event-wire-contract#five-schema-documents
 package contract
 
 import (
@@ -33,6 +33,9 @@ const (
 	IngestRequestSchema  = "ingest-request.schema.json"
 	IngestResponseSchema = "ingest-response.schema.json"
 	EnrollmentSchema     = "enrollment.schema.json"
+	// TelemetryCredentialSchema is the device key's exchange for a
+	// telemetry credential.
+	TelemetryCredentialSchema = "telemetry-credential.schema.json"
 )
 
 //go:embed *.schema.json
@@ -76,12 +79,14 @@ func schemas() (map[string]*jsonschema.Schema, error) {
 		}
 		compiled = map[string]*jsonschema.Schema{}
 		refs := map[string]string{
-			"event":               SessionEventSchema,
-			"ingest_request":      IngestRequestSchema,
-			"ingest_response":     IngestResponseSchema,
-			"ingest_error":        IngestResponseSchema + "#/$defs/error",
-			"enrollment_request":  EnrollmentSchema + "#/$defs/request",
-			"enrollment_response": EnrollmentSchema + "#/$defs/response",
+			"event":                         SessionEventSchema,
+			"ingest_request":                IngestRequestSchema,
+			"ingest_response":               IngestResponseSchema,
+			"ingest_error":                  IngestResponseSchema + "#/$defs/error",
+			"enrollment_request":            EnrollmentSchema + "#/$defs/request",
+			"enrollment_response":           EnrollmentSchema + "#/$defs/response",
+			"telemetry_credential_request":  TelemetryCredentialSchema + "#/$defs/request",
+			"telemetry_credential_response": TelemetryCredentialSchema + "#/$defs/response",
 		}
 		for key, ref := range refs {
 			s, err := c.Compile(baseURL + ref)
@@ -126,6 +131,17 @@ func ValidateEnrollmentRequest(raw []byte) error { return validate("enrollment_r
 
 // ValidateEnrollmentResponse validates a successful enrollment response.
 func ValidateEnrollmentResponse(raw []byte) error { return validate("enrollment_response", raw) }
+
+// ValidateTelemetryCredentialRequest validates a telemetry credential request.
+func ValidateTelemetryCredentialRequest(raw []byte) error {
+	return validate("telemetry_credential_request", raw)
+}
+
+// ValidateTelemetryCredentialResponse validates a successful telemetry
+// credential response.
+func ValidateTelemetryCredentialResponse(raw []byte) error {
+	return validate("telemetry_credential_response", raw)
+}
 
 // ErrorClass describes a validation error by the keywords that failed and the
 // locations they failed at, for example "pattern at /head_sha". It never

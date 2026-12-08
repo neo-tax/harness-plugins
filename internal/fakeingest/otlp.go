@@ -35,6 +35,9 @@ type OTLPRecord struct {
 	TimeUnixNano         string          `json:"time_unix_nano,omitempty"`
 	ObservedTimeUnixNano string          `json:"observed_time_unix_nano,omitempty"`
 	Body                 json.RawMessage `json:"body,omitempty"`
+	// DeviceID is the device a telemetry credential attributed the record
+	// to; empty when it came under an ingest key.
+	DeviceID string `json:"device_id,omitempty"`
 	// Metrics.
 	Name              string `json:"name,omitempty"`
 	Kind              string `json:"kind,omitempty"`
@@ -111,7 +114,8 @@ func attrs(kvs []otlpKeyValue) map[string]any {
 func (s *Server) otlp(signal otlpSignal) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !s.ingestKeyAccepted(key) {
+		deviceID, live, known := s.telemetrySender(key)
+		if known && !live || !known && !s.ingestKeyAccepted(key) {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or revoked ingest key"})
 			return
 		}
@@ -136,6 +140,7 @@ func (s *Server) otlp(signal otlpSignal) http.HandlerFunc {
 
 		s.mu.Lock()
 		for _, rec := range records {
+			rec.DeviceID = deviceID
 			line, _ := json.Marshal(rec)
 			s.otlpRecords = append(s.otlpRecords, line)
 			if s.opts.RecordOTLP != nil {

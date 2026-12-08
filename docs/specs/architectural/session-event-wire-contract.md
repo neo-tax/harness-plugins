@@ -4,12 +4,13 @@ kind: architectural
 owner:
   - Firas Abuzaid
 created: 2026-10-24
-updated: 2026-11-19
-version: 14
+updated: 2026-12-07
+version: 15
 affects:
   - contract/*.schema.json
   - contract/*.go
   - internal/fakeingest/*.go
+  - internal/ingest/client.go
   - cmd/fake-ingest/*.go
   - internal/adapter/claudecode/transcript.go
   - internal/adapter/claudecode/backfill.go
@@ -25,7 +26,7 @@ The plugin's ingest endpoint is one of Neo.Tax's two entry points into the sessi
 ## Requirements
 
 - `schema-is-source-of-truth`(tested): Every request and response body is defined by a JSON Schema document in this repository's contract directory, and no Go type or TypeScript type is authoritative over it.
-- `four-schema-documents`(tested): The contract consists of four schema documents: session event, ingest request, ingest response, and enrollment.
+- `five-schema-documents`(tested): The contract consists of five schema documents: session event, ingest request, ingest response, enrollment, and telemetry credential.
 - `contract-version-on-every-request`(tested): Every request carries a `contract_version` string, and the server rejects a version it does not accept with a response that names the versions it does.
 - `breaking-change-is-new-version`(built): A change that would make a previously valid request invalid, or change the meaning of an existing field, is published under a new `contract_version`; additive optional fields are not.
   - status-reason: contract.Version in contract/contract.go names the published version; whether a schema change is breaking is decided in review, not by a test
@@ -62,6 +63,8 @@ The plugin's ingest endpoint is one of Neo.Tax's two entry points into the sessi
 - `enrollment-response`(built): A successful enrollment response carries `device_id`, the device key, and the ingest base URL the device is to use.
   - status-reason: the enrollment schema's response requires exactly these; TestEnrollmentAndIngestShapes proves only that a Go response with them validates, and no test compares the schema to this list
 - `email-confirmed-by-values`(tested): `email_confirmed_by` is one of `engineer` or `auto`.
+- `telemetry-credential-exchange`(tested): A device trades its device key, sent as the bearer token, for a telemetry credential by posting `contract_version` alone to `{ingest_base_url}/v1/telemetry-credentials`; a successful response carries `telemetry_credential` and `expires_at` and may carry other fields, and a 401 or 403 means the device key was refused, as on `/v1/events`. It is the agent's side of platform-new's `otlp-ingest#telemetry-credential-exchange`.
+  - status-reason: contract/telemetry-credential.schema.json and `(*ingest.Client).TelemetryCredential`, tested in contract/types_test.go and internal/telemetry/credential_test.go against the fake ingest server; the server in platform-new #5743, still open, answers this shape and ignores the body, and does not yet vendor this schema (`platform-vendors-pinned-copy`)
 - `auth-errors-are-distinct`(built): The server distinguishes an invalid or revoked device key (401), a device key that is valid but not permitted to ingest (403), and a schema failure (422) by status code, because the agent reacts to each differently.
   - status-reason: unmerged: built in platform-new #5601, which is still open, in projects/server/src/harness-ingest/harness-ingest.controller.ts; 401 and 422 are tested, 403 is reserved because a device has no state between live and revoked
 - `platform-vendors-pinned-copy`(approved): Neo.Tax's server validates incoming requests against a vendored copy of these schemas, and a CI check in that repository fails when the copy differs from the tagged release it pins.

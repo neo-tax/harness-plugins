@@ -195,6 +195,18 @@ type EnrollmentResponse struct {
 	IngestBaseURL string `json:"ingest_base_url"`
 }
 
+// TelemetryCredentialRequest asks for a telemetry credential; the device key
+// travels as the bearer token, not in the body.
+type TelemetryCredentialRequest struct {
+	ContractVersion string `json:"contract_version"`
+}
+
+// TelemetryCredentialResponse is a telemetry credential and its expiry.
+type TelemetryCredentialResponse struct {
+	TelemetryCredential string    `json:"telemetry_credential"`
+	ExpiresAt           time.Time `json:"expires_at"`
+}
+
 // SchemaFields returns, for each event kind, the sorted names of every field
 // the session event schema permits that kind to carry: the envelope's
 // properties plus the kind's own.

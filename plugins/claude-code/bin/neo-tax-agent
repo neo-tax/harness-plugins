@@ -63,4 +63,21 @@ if [ ! -x "$bin" ]; then
   mv -f "$tmp" "$bin"
 fi
 
+# A stable name for the current binary, which a telemetry headers helper
+# runs outside any hook (otelHeadersHelper): bin/neo-tax-agent, linked to
+# this version's binary in the same directory, so the setting survives
+# plugin updates. The link is replaced by a rename, so a helper running
+# during an update never finds it missing.
+# @spec: claude-code-telemetry-export#stable-helper-path
+if [ "$os" != windows ]; then
+  link="$cache/neo-tax-agent"
+  target="neo-tax-agent-v$version"
+  if [ "$(readlink "$link" 2>/dev/null)" != "$target" ]; then
+    tmplink="$cache/.link.$$"
+    if ! { ln -sf "$target" "$tmplink" && mv -f "$tmplink" "$link"; } 2>/dev/null; then
+      rm -f "$tmplink"
+    fi
+  fi
+fi
+
 exec "$bin" "$@"

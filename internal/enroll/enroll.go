@@ -28,6 +28,11 @@ import (
 // DeviceFile holds the device id and key inside the plugin data directory.
 const DeviceFile = "device.json"
 
+// TelemetryCredentialFile caches the last telemetry credential issued to the
+// stored device key (package telemetry). Enrolling deletes it, so a
+// credential issued to a previous device is never sent again.
+const TelemetryCredentialFile = "telemetry-credential.json"
+
 // DefaultServer is the base URL of Neo.Tax's enrollment endpoint, under which the agent posts
 // /v1/enroll. The response names the ingest base URL, so only enrollment depends on it.
 const DefaultServer = "https://api.neo.tax/harness"
@@ -228,6 +233,10 @@ func exchange(ctx context.Context, o Options, token, email string) error {
 		DeviceID: resp.DeviceID, DeviceKey: resp.DeviceKey, IngestBaseURL: resp.IngestBaseURL,
 		Email: email, EnrolledAt: time.Now().UTC(),
 	}); err != nil {
+		return err
+	}
+	// @spec: claude-code-telemetry-export#otel-headers-command
+	if err := os.Remove(filepath.Join(o.DataDir, TelemetryCredentialFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	// @spec: device-enrollment#rejected-key-stops-flushing
