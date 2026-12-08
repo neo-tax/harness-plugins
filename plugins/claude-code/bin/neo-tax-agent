@@ -64,12 +64,23 @@ if [ ! -x "$bin" ]; then
 fi
 
 # A stable name for the current binary, which a telemetry headers helper
-# runs outside any hook (otelHeadersHelper): bin/neo-tax-agent, linked to
-# this version's binary in the same directory, so the setting survives
-# plugin updates. The link is replaced by a rename, so a helper running
-# during an update never finds it missing.
+# runs outside any hook (otelHeadersHelper), so the setting survives plugin
+# updates. It is replaced by a rename, so a helper running during an update
+# never finds it missing. On macOS and Linux it is a link,
+# bin/neo-tax-agent; on Windows, where a link needs Developer Mode or admin
+# and a running .exe cannot be replaced, it is bin/neo-tax-agent.cmd, a shim
+# that runs this version's binary beside it.
 # @spec: claude-code-telemetry-export#stable-helper-path
-if [ "$os" != windows ]; then
+if [ "$os" = windows ]; then
+  shim="$cache/neo-tax-agent.cmd"
+  line="@\"%~dp0neo-tax-agent-v$version.exe\" %*"
+  if [ "$(tr -d '\r' 2>/dev/null < "$shim")" != "$line" ]; then
+    tmpshim="$cache/.shim.$$"
+    if ! { printf '%s\r\n' "$line" > "$tmpshim" && mv -f "$tmpshim" "$shim"; } 2>/dev/null; then
+      rm -f "$tmpshim"
+    fi
+  fi
+else
   link="$cache/neo-tax-agent"
   target="neo-tax-agent-v$version"
   if [ "$(readlink "$link" 2>/dev/null)" != "$target" ]; then

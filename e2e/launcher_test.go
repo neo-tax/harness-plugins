@@ -27,6 +27,14 @@ type fakeRelease struct {
 	asset     []byte
 	sums      func(name string, sum string) string // checksums.txt body
 	missing   bool                                 // 404 the asset
+	name      string                               // the asset's name; this platform's when empty
+}
+
+func (f *fakeRelease) assetName() string {
+	if f.name != "" {
+		return f.name
+	}
+	return assetName()
 }
 
 func (f *fakeRelease) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -39,10 +47,10 @@ func (f *fakeRelease) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if name == "checksums.txt" {
-		fmt.Fprint(w, f.sums(assetName(), fmt.Sprintf("%x", sha256.Sum256(f.asset))))
+		fmt.Fprint(w, f.sums(f.assetName(), fmt.Sprintf("%x", sha256.Sum256(f.asset))))
 		return
 	}
-	if name != assetName() || f.missing {
+	if name != f.assetName() || f.missing {
 		http.NotFound(w, r)
 		return
 	}
@@ -244,5 +252,57 @@ func TestOtelHeadersThroughStableLink(t *testing.T) {
 	}
 	if !strings.HasPrefix(string(out), `{"Authorization":"Bearer ntc_`) {
 		t.Fatalf("stdout %q", out)
+	}
+}
+
+// Under Git Bash on Windows the launcher downloads the .exe and keeps a
+// .cmd shim beside it instead of a link, rewriting it when the version
+// changes. Windows itself is simulated by a uname that answers as Git Bash
+// does; running the shim needs a Windows runner.
+// @spec: claude-code-telemetry-export#stable-helper-path
+func TestLauncherWritesCmdShimUnderGitBash(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("simulates Windows on a POSIX shell")
+	}
+	stub := t.TempDir()
+	uname := "#!/bin/sh\ncase \"$1\" in -s) echo MINGW64_NT-10.0-26100 ;; -m) echo x86_64 ;; esac\n"
+	if err := os.WriteFile(filepath.Join(stub, "uname"), []byte(uname), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rel := &fakeRelease{
+		asset: []byte("#!/bin/sh\necho \"ran $*\"\n"),
+		sums:  func(n, s string) string { return s + "  " + n + "\n" },
+		name:  "neo-tax-agent_windows_amd64.exe",
+	}
+	srv := httptest.NewServer(rel)
+	defer srv.Close()
+	launcher := installLauncher(t, srv.URL)
+	data := t.TempDir()
+
+	cmd := exec.Command(launcher, "hook", "Stop")
+	cmd.Env = []string{"PATH=" + stub + ":" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "NEO_TAX_DATA_DIR=" + data}
+	cmd.Stdin = strings.NewReader("{}")
+	out, err := cmd.CombinedOutput()
+	if err != nil || strings.TrimSpace(string(out)) != "ran hook Stop" {
+		t.Fatalf("out %q err %v", out, err)
+	}
+	if _, err := os.Stat(filepath.Join(data, "bin/neo-tax-agent-v9.9.9.exe")); err != nil {
+		t.Fatal(err)
+	}
+	shim, err := os.ReadFile(filepath.Join(data, "bin/neo-tax-agent.cmd"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "@\"%~dp0neo-tax-agent-v9.9.9.exe\" %*\r\n"; string(shim) != want {
+		t.Fatalf("shim %q, want %q", shim, want)
+	}
+	if _, err := os.Lstat(filepath.Join(data, "bin/neo-tax-agent")); !os.IsNotExist(err) {
+		t.Fatalf("made a link on Windows: %v", err)
+	}
+	entries, _ := os.ReadDir(filepath.Join(data, "bin"))
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".") {
+			t.Fatalf("left %s behind", e.Name())
+		}
 	}
 }
