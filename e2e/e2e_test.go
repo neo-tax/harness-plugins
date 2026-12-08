@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -28,8 +29,12 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	agentBin = filepath.Join(dir, "neo-tax-agent")
-	fakeBin = filepath.Join(dir, "fake-ingest")
+	ext := ""
+	if runtime.GOOS == "windows" {
+		ext = ".exe"
+	}
+	agentBin = filepath.Join(dir, "neo-tax-agent"+ext)
+	fakeBin = filepath.Join(dir, "fake-ingest"+ext)
 	for out, pkg := range map[string]string{agentBin: "../cmd/neo-tax-agent", fakeBin: "../cmd/fake-ingest"} {
 		if b, err := exec.Command("go", "build", "-o", out, pkg).CombinedOutput(); err != nil {
 			fmt.Fprintf(os.Stderr, "build %s: %v\n%s", pkg, err, b)
