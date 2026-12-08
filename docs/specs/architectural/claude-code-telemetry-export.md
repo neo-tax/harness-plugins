@@ -4,8 +4,8 @@ kind: architectural
 owner:
   - Firas Abuzaid
 created: 2026-11-02
-updated: 2026-11-18
-version: 16
+updated: 2026-12-07
+version: 17
 affects:
   - deploy/claude-code/*
   - internal/fakeingest/otlp*.go
@@ -53,7 +53,7 @@ v0.1 sends Claude Code's own export directly, through managed settings, under th
 From v1.0 Claude Code's export authenticates as the device that sent it, through the agent, instead of with the organization's static ingest key. The credential's lifetime and scope on the server are `otlp-ingest#telemetry-credential-lifetime` and `#telemetry-credential-scope`.
 
 - `device-bound-telemetry`(approved): The managed settings Neo.Tax ships set `otelHeadersHelper` to the agent's `otel-headers` command and carry no ingest key, so each machine's export authenticates with a telemetry credential bound to its device.
-- `otel-headers-command`(approved): The agent's `otel-headers` command prints a JSON object whose only member is an `Authorization` header holding a bearer telemetry credential, obtained by presenting the device key to Neo.Tax and reused from the plugin data directory while it has more than 30 minutes left; it prints nothing and exits non-zero when the device is not enrolled, needs re-enrollment, or cannot reach Neo.Tax and holds no unexpired credential.
+- `otel-headers-command`(approved): The agent's `otel-headers` command prints a JSON object whose only member is an `Authorization` header holding a bearer telemetry credential, obtained by presenting the device key to Neo.Tax on every run and cached in the plugin data directory; when Neo.Tax cannot be reached it prints the cached credential if that has not expired, and it prints nothing and exits non-zero when the device is not enrolled, needs re-enrollment, or cannot reach Neo.Tax and holds no unexpired credential.
 
 ## Design Notes
 
@@ -65,7 +65,7 @@ The privacy statement's telemetry section is written by hand, unlike the rest of
 
 The managed settings leave Claude Code's content switches off, so on that configuration content does not leave the machine at all. The server's own allowlist (`otlp-ingest#server-allowlist`) covers an admin who turns them on, so this repository's guarantee is about what Neo.Tax ships, not about what arrives.
 
-Claude Code also supports `otelHeadersHelper`: a command, run at startup and every 29 minutes, whose printed JSON becomes the export's HTTP headers. It works only over HTTP, which v0.1 already requires. v1.0 points it at the agent, which trades the device key for a short-lived telemetry credential, so Claude Code's export is attributed to an enrolled device the way the agent's session events are, and the static key is left to sources with no agent. A device that is not enrolled then sends no telemetry until it is, since Claude Code exports nothing while the helper fails.
+Claude Code also supports `otelHeadersHelper`: a command, run at startup and every 29 minutes, whose printed JSON becomes the export's HTTP headers. It works only over HTTP, which v0.1 already requires. v1.0 points it at the agent, which trades the device key for a short-lived telemetry credential, so Claude Code's export is attributed to an enrolled device the way the agent's session events are, and the static key is left to sources with no agent. A device that is not enrolled then sends no telemetry until it is, since Claude Code exports nothing while the helper fails. The command fetches a new credential on every run rather than reusing one with time left, so each credential it prints has its full hour and outlives the next refresh by about half an hour: one failed refresh falls back to the previous credential with no gap, and the helper interval, which an engineer can change, need only stay under the credential's lifetime. Neo.Tax deletes a device's expired credentials as it issues new ones (platform-new's `otlp-ingest#telemetry-credentials-pruned`), so fetching every run leaves a device about two unexpired credentials per running harness.
 
 The fake ingest server's OTLP endpoints mirror the real endpoint's transport rules so the plugin and Claude Code's export can run end to end against one local server, but they record everything unfiltered: they are a tool for seeing what Claude Code sends, not a model of what Neo.Tax keeps. `scripts/dev.sh capture` is how a new Claude Code version's session ids, forks, `/clear`, and request ids are checked against the plugin before the endpoint's joins rely on them.
 
