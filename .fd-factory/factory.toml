@@ -1,0 +1,82 @@
+# How FD Factory works on this repository. The factory reads this file from the default branch
+# when it builds its checkout snapshot (every six hours); fd-factory's docs/repositories.md says what
+# every key means. A pull request the factory opens that changes this folder asks for a second
+# reviewer.
+
+description = "The neo-tax plugin for AI coding tools: a Go agent binary, its JSON Schema wire contract, and per-harness adapters (Claude Code first) that report AI coding session metadata, never content, to Neo.Tax."
+
+# One Go module at the root; Go is the only tool mise.toml pins. The Go module proxy is not on the
+# sandbox's allowlist, so the snapshot build (the one place with open egress) downloads every module
+# into the module cache in the sandbox home, and builds once to warm the build cache.
+tools = ["go"]
+setup = [
+  "go mod download",
+  "go build ./...",
+]
+
+# The checks run from the module cache the setup filled. GOPROXY=off makes a missing module fail at
+# once by name instead of timing out on a proxy the sandbox cannot reach (so a change that adds a
+# dependency says so rather than hangs), and GOTOOLCHAIN=local keeps go.mod's `go` line from
+# fetching a toolchain. `go test ./...`, the e2e suite against the fake ingest server included, was
+# confirmed to pass offline this way.
+[env]
+GOPROXY = "off"
+GOTOOLCHAIN = "local"
+
+# No [install]: go.sum changes need the proxy, which the sandbox cannot reach either way.
+
+[follow_ups]
+teams = ["AIT"]
+
+# No [ci]: CI is GitHub Actions only, which the factory does not read yet (FAC-19).
+
+# What carries risk here is what leaves an engineer's machine and what every install picks up. The
+# allowlist is the privacy statement, the contract is pinned by platform-new's server, and the
+# marketplace pin moves every install. Nothing here is hard to undo before a release, so nothing
+# blocks.
+[[risks]]
+name = "privacy-allowlist"
+outcome = "flag"
+description = "The field allowlist and the privacy statement generated from it: what may leave an engineer's machine. A field added here is a published privacy commitment changing."
+paths = [
+  "internal/allowlist/**",
+  "contract/enrollment_fields.go",
+  "PRIVACY.md",
+]
+terms = ["allowlist", "privacy", "prompt text", "file path", "personal data", "pii", "new field"]
+
+[[risks]]
+name = "wire-contract"
+outcome = "flag"
+description = "The JSON Schema wire contract between the agent and Neo.Tax: platform-new's server validates against a pinned copy, so a change here needs a matching change there."
+paths = ["contract/**"]
+terms = ["wire contract", "json schema", "contract_version", "ingest request", "breaking change"]
+
+[[risks]]
+name = "enrollment-and-credentials"
+outcome = "flag"
+description = "Device enrollment and the device key: how a machine gets and keeps its ingest credential."
+paths = ["internal/enroll/**"]
+terms = ["enrollment", "enrollment token", "device key", "credential", "login", "secret"]
+
+[[risks]]
+name = "release-and-distribution"
+outcome = "flag"
+description = "What every install picks up: the marketplace pin, the plugin's manifest, hooks and launcher, the managed settings admins deploy, the release workflow and scripts, and CI."
+paths = [
+  ".claude-plugin/**",
+  "plugins/**",
+  "deploy/**",
+  "internal/release/**",
+  "scripts/prepare-release.sh",
+  "scripts/finish-release.sh",
+  ".github/**",
+]
+terms = ["release", "marketplace", "managed settings", "fleet", "pin", "github actions", "signing"]
+
+[[risks]]
+name = "dependencies"
+outcome = "flag"
+description = "Go dependencies and the toolchain pin: the agent is a binary that runs on customers' machines."
+paths = ["go.mod", "go.sum", "mise.toml"]
+terms = ["dependency upgrade", "go version", "toolchain"]
