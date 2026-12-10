@@ -27,6 +27,9 @@ func gitBash(t *testing.T) string {
 			return p
 		}
 	}
+	if os.Getenv("CI") != "" {
+		t.Fatal("Git for Windows is not installed; CI must run this test, not skip it")
+	}
 	t.Skip("Git for Windows is not installed")
 	return ""
 }

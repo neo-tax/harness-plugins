@@ -278,6 +278,13 @@ func TestLauncherWritesCmdShimUnderGitBash(t *testing.T) {
 	defer srv.Close()
 	launcher := installLauncher(t, srv.URL)
 	data := t.TempDir()
+	// A shim left by the previous version, which the launcher must replace.
+	if err := os.MkdirAll(filepath.Join(data, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(data, "bin/neo-tax-agent.cmd"), []byte("@\"%~dp0neo-tax-agent-v9.9.8.exe\" %* & exit /b\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	cmd := exec.Command(launcher, "hook", "Stop")
 	cmd.Env = []string{"PATH=" + stub + ":" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "NEO_TAX_DATA_DIR=" + data}
@@ -293,8 +300,11 @@ func TestLauncherWritesCmdShimUnderGitBash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "@\"%~dp0neo-tax-agent-v9.9.9.exe\" %*\r\n"; string(shim) != want {
+	if want := "@\"%~dp0neo-tax-agent-v9.9.9.exe\" %* & exit /b\r\n"; string(shim) != want {
 		t.Fatalf("shim %q, want %q", shim, want)
+	}
+	if left, _ := filepath.Glob(filepath.Join(data, "bin/.shim.*")); len(left) != 0 {
+		t.Fatalf("temporary shim left behind: %v", left)
 	}
 	if _, err := os.Lstat(filepath.Join(data, "bin/neo-tax-agent")); !os.IsNotExist(err) {
 		t.Fatalf("made a link on Windows: %v", err)

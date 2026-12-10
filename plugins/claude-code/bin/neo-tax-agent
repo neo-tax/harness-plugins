@@ -69,11 +69,14 @@ fi
 # never finds it missing. On macOS and Linux it is a link,
 # bin/neo-tax-agent; on Windows, where a link needs Developer Mode or admin
 # and a running .exe cannot be replaced, it is bin/neo-tax-agent.cmd, a shim
-# that runs this version's binary beside it.
+# that runs this version's binary beside it. cmd.exe re-reads a batch file
+# by byte offset after each command, so the line ends with "& exit /b": a
+# shim renamed in while one is running, with a longer version, is never
+# read again, and the binary's exit code passes through.
 # @spec: claude-code-telemetry-export#stable-helper-path
 if [ "$os" = windows ]; then
   shim="$cache/neo-tax-agent.cmd"
-  line="@\"%~dp0neo-tax-agent-v$version.exe\" %*"
+  line="@\"%~dp0neo-tax-agent-v$version.exe\" %* & exit /b"
   if [ "$(tr -d '\r' 2>/dev/null < "$shim")" != "$line" ]; then
     tmpshim="$cache/.shim.$$"
     if ! { printf '%s\r\n' "$line" > "$tmpshim" && mv -f "$tmpshim" "$shim"; } 2>/dev/null; then

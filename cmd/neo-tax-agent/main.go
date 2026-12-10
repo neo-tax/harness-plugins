@@ -100,8 +100,21 @@ func executableDataDir() string {
 	if err != nil {
 		return ""
 	}
-	bin := filepath.Dir(self)
-	if filepath.Base(bin) != "bin" {
+	if resolved, err := filepath.EvalSymlinks(self); err == nil {
+		self = resolved
+	}
+	return launcherDataDir(self)
+}
+
+// launcherDataDir is the data directory for a binary at exe, with links
+// resolved, when it has the launcher's name and sits in a bin directory.
+// Any other bin, such as ~/go/bin or /opt/homebrew/bin, is not a plugin
+// data directory, and treating it as one would put agent.log beside it.
+//
+// @spec: claude-code-telemetry-export#stable-helper-path
+func launcherDataDir(exe string) string {
+	bin := filepath.Dir(exe)
+	if filepath.Base(bin) != "bin" || !strings.HasPrefix(filepath.Base(exe), "neo-tax-agent-v") {
 		return ""
 	}
 	return filepath.Dir(bin)

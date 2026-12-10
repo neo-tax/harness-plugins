@@ -1,0 +1,5 @@
+# The launcher runs under bash, including Git Bash on Windows, where a
+# checkout that converts line endings to CRLF would break it.
+# @spec: claude-code-telemetry-export#stable-helper-path
+plugins/*/bin/neo-tax-agent text eol=lf
+*.sh text eol=lf

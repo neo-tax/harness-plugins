@@ -172,3 +172,21 @@ func TestOtelHeadersCommand(t *testing.T) {
 		t.Fatal("the credential reached agent.log")
 	}
 }
+
+// Only a launcher-named binary in a bin directory names a data directory;
+// a go install or Homebrew bin does not.
+// @spec: claude-code-telemetry-export#stable-helper-path
+func TestLauncherDataDir(t *testing.T) {
+	data := filepath.Join(t.TempDir(), "data")
+	for exe, want := range map[string]string{
+		filepath.Join(data, "bin", "neo-tax-agent-v1.2.3"):     data,
+		filepath.Join(data, "bin", "neo-tax-agent-v1.2.3.exe"): data,
+		filepath.Join(data, "bin", "neo-tax-agent"):            "",
+		filepath.Join(data, "libexec", "neo-tax-agent-v1.2.3"): "",
+		filepath.Join(data, "bin", "other-v1.2.3"):             "",
+	} {
+		if got := launcherDataDir(exe); got != want {
+			t.Errorf("launcherDataDir(%q) = %q, want %q", exe, got, want)
+		}
+	}
+}
