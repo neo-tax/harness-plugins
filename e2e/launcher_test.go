@@ -282,7 +282,7 @@ func TestLauncherWritesCmdShimUnderGitBash(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(data, "bin"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(data, "bin/neo-tax-agent.cmd"), []byte("@\"%~dp0neo-tax-agent-v9.9.8.exe\" %* & exit /b\r\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(data, "bin/neo-tax-agent.cmd"), []byte("@\"%~dp0neo-tax-agent-v9.9.8.exe\" %* && exit /b 0 || exit /b 1\r\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -300,7 +300,7 @@ func TestLauncherWritesCmdShimUnderGitBash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "@\"%~dp0neo-tax-agent-v9.9.9.exe\" %* & exit /b\r\n"; string(shim) != want {
+	if want := "@\"%~dp0neo-tax-agent-v9.9.9.exe\" %* && exit /b 0 || exit /b 1\r\n"; string(shim) != want {
 		t.Fatalf("shim %q, want %q", shim, want)
 	}
 	if left, _ := filepath.Glob(filepath.Join(data, "bin/.shim.*")); len(left) != 0 {
