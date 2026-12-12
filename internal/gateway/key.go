@@ -172,6 +172,11 @@ func errorClass(err error) string {
 	}
 }
 
+// openRouterCheckTimeout bounds the key check, which runs under the device's
+// gateway-key lock: a slow OpenRouter must not hold the lock long enough for
+// queued runs to miss their own deadline.
+var openRouterCheckTimeout = 3 * time.Second
+
 // rejectedByOpenRouter reports whether OpenRouter answers 401 for the key.
 // Any other answer, or none, keeps it: an outage must not make the device
 // churn keys against Neo.Tax's per-device rate limit.
@@ -181,6 +186,8 @@ func rejectedByOpenRouter(ctx context.Context, hc *http.Client, c cached) bool {
 	if hc == nil {
 		hc = http.DefaultClient
 	}
+	ctx, cancel := context.WithTimeout(ctx, openRouterCheckTimeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(c.BaseURL, "/")+"/v1/key", nil)
 	if err != nil {
 		return false

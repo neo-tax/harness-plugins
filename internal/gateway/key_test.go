@@ -147,6 +147,39 @@ func TestUnreachableOpenRouterKeepsCachedKey(t *testing.T) {
 	}
 }
 
+// @spec: managed-gateway-key#cached-key-checked-with-openrouter
+func TestHangingOpenRouterKeepsCachedKeyQuickly(t *testing.T) {
+	f := newFixture(t)
+	f.enroll()
+	first, err := f.key()
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := make(chan struct{})
+	hanging := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(hanging.Close)
+	t.Cleanup(func() { close(release) })
+	t.Cleanup(gateway.SetOpenRouterCheckTimeout(100 * time.Millisecond))
+	f.writeCache(first, hanging.URL)
+
+	started := time.Now()
+	again, err := f.key()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again != first {
+		t.Error("an OpenRouter that never answers must keep the cached key")
+	}
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
+		t.Errorf("the check held the lock for %s; it must give up on its own short deadline", elapsed)
+	}
+}
+
 func (f *fixture) fault(mode string) {
 	f.t.Helper()
 	resp, err := http.Post(f.srv.URL+"/_fake/faults", "application/json", strings.NewReader(`{"mode":"`+mode+`"}`))
