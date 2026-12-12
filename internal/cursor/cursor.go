@@ -34,6 +34,12 @@ type Cursor struct {
 	// pull request the session has already reported a link to, so a link
 	// is sent once per session however often the transcript repeats it.
 	PRLinks []string `json:"pr_links,omitempty"`
+	// Thread, Model, and ServiceTier carry what a Codex rollout recorded
+	// before the cursor and its later turns need: the rollout's own thread
+	// id, and the model and service tier last set.
+	Thread      string `json:"thread,omitempty"`
+	Model       string `json:"model,omitempty"`
+	ServiceTier string `json:"service_tier,omitempty"`
 }
 
 // Store is the cursor file of one plugin data directory.

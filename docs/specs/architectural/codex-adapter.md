@@ -8,6 +8,10 @@ updated: 2026-12-12
 version: 1
 affects:
   - CONTEXT.md
+  - internal/adapter/codex/*.go
+  - internal/adapter/codex/testdata/fixtures/**
+  - internal/cursor/cursor.go
+  - cmd/anonymize-transcript/main.go
 ---
 
 # Codex adapter
@@ -31,19 +35,20 @@ Researched against Codex 0.177.3's source (`openai/codex` at `rust-v0.177.3`) an
 
 ### Rollout parser
 
-- `turn-per-usage-record`(approved): Each `token_usage_record` line produces one turn, whose `message_id` is the line's `response_id` unchanged (OpenAI's `resp_…`) and whose `request_id` is null.
-- `copied-records-skipped`(approved): A `token_usage_record` whose `thread_id` is not the rollout's own thread id (its `session_meta` `id`) was copied from another thread and produces no turn; a `compacted` line's `latest_token_usage_record` is a copy too and never produces one.
-- `usage-mapping`(approved): A turn's `usage` has `cache_read` from `cached_input_tokens`, `cache_write_5m` from `cache_write_input_tokens`, `input` as `input_tokens` less both of those (never below zero), `output` from `output_tokens`, which includes reasoning tokens, `cache_write_1h` zero, `speed` null, and `source` as `transcript`.
-- `service-tier-from-settings`(approved): A turn's `service_tier` is the `service_tier` of the latest `thread_settings_applied` line before its record, as reported (`default`, `priority`, or `flex`), or null when no such line names one.
-- `model-per-turn`(approved): A turn's `model` is the record's own `model` when it has one, else the `model` of the latest `turn_context` line before the record.
-- `branch-per-turn`(approved): A turn's `branch` and `head_sha` are those read from the working directory at hook time, since a rollout records git state only when the session starts.
-- `rollout-version-recorded`(approved): The `harness_version` on every event from a session is the `cli_version` its rollout's `session_meta` records.
-- `subagent-rollouts-scanned`(approved): On every hook that reads turns, the adapter also reads, each from its own cursor, every rollout whose `session_meta` names the session as its `session_id` under a different thread `id` (the `guardian` auto-reviewer, spawned agents), and emits their turns as turns of the session with `subagent_id` the subagent's thread id. It looks for them in the main rollout's directory and in the date directories after it.
-- `compressed-rollouts-read`(approved): A rollout Codex has compressed to `.jsonl.zst` is read as if it were the `.jsonl` it was compressed from.
-- `content-never-read-into-events`(approved): Message content, reasoning, tool calls and their output, instructions, titles, and the working-directory path are never copied into any event.
-- `fixture-driven`(approved): The parser's output for a rollout is specified by checked-in fixtures, each pairing a rollout (anonymized from a real session, or synthetic) with the exact event stream the parser must produce from it, and recording the Codex version that wrote it.
-- `fixtures-anonymized`(approved): Fixtures are passed through a checked-in anonymizer that keeps, per line type, an explicit set of fields (ids, usage numbers, timestamps, the version, the model, the service tier, the branch and commit) and replaces every other value, so a field it has never seen is replaced by default; repository names become placeholders.
-- `no-version-branches`(approved): The parser branches on what a rollout line records, never on the Codex version it names.
+- `turn-per-usage-record`(tested): Each `token_usage_record` line produces one turn, whose `message_id` is the line's `response_id` unchanged (OpenAI's `resp_…`) and whose `request_id` is null.
+- `copied-records-skipped`(tested): A `token_usage_record` whose `thread_id` is not the rollout's own thread id (its `session_meta` `id`) was copied from another thread and produces no turn; a `compacted` line's `latest_token_usage_record` is a copy too and never produces one.
+- `usage-mapping`(tested): A turn's `usage` has `cache_read` from `cached_input_tokens`, `cache_write_5m` from `cache_write_input_tokens`, `input` as `input_tokens` less both of those (never below zero), `output` from `output_tokens`, which includes reasoning tokens, `cache_write_1h` zero, `speed` null, and `source` as `transcript`.
+- `service-tier-from-settings`(tested): A turn's `service_tier` is the `service_tier` of the latest `thread_settings_applied` line before its record, as reported (`default`, `priority`, or `flex`), or null when no such line names one.
+- `model-per-turn`(tested): A turn's `model` is the record's own `model` when it has one, else the `model` of the latest `turn_context` line before the record.
+- `branch-per-turn`(tested): A turn's `branch` and `head_sha` are those read from the working directory at hook time, since a rollout records git state only when the session starts.
+- `rollout-version-recorded`(tested): The `harness_version` on a turn is the `cli_version` that the `session_meta` of the rollout it was read from records, and on a session's `session.opened` and `session.closed` that of its main rollout.
+- `subagent-rollouts-scanned`(tested): On every hook that reads turns, the adapter also reads, each from its own cursor, every rollout whose `session_meta` names the session as its `session_id` under a different thread `id` (the `guardian` auto-reviewer, spawned agents), and emits their turns as turns of the session with `subagent_id` the subagent's thread id. It looks for them in the main rollout's directory and in the date directories after it.
+- `compressed-rollouts-read`(tested): A rollout Codex has compressed to `.jsonl.zst` is read as if it were the `.jsonl` it was compressed from.
+- `content-never-read-into-events`(tested): Message content, reasoning, tool calls and their output, instructions, titles, and the working-directory path are never copied into any event.
+- `fixture-driven`(tested): The parser's output for a rollout is specified by checked-in fixtures, each pairing a rollout (anonymized from a real session, or synthetic) with the exact event stream the parser must produce from it, and recording the Codex version that wrote it.
+- `fixtures-anonymized`(tested): Fixtures are passed through a checked-in anonymizer that keeps, per line type, an explicit set of fields (ids, usage numbers, timestamps, the version, the model, the service tier, the branch and commit) and replaces every other value, so a field it has never seen is replaced by default; repository names become placeholders.
+- `no-version-branches`(built): The parser branches on what a rollout line records, never on the Codex version it names.
+  - status-reason: internal/adapter/codex has no conditional on the Codex version; review keeps it that way, since no test can show a branch is absent
 
 ### Packaging and fleet rollout
 
