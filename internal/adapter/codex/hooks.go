@@ -134,6 +134,13 @@ func RunHook(ctx context.Context, name string, stdin io.Reader, o HookOptions) (
 }
 
 func emit(a *agent.Agent, name string, p hookPayload, o HookOptions) error {
+	// An ephemeral thread has no rollout, so it can never have turns; its
+	// hooks send nothing rather than an empty session. The hook still
+	// flushes what other sessions queued.
+	// @spec: codex-adapter#no-rollout-no-events
+	if p.TranscriptPath == "" {
+		return nil
+	}
 	dev, _ := enroll.Load(o.DataDir) // events queue before enrollment; device_id is stamped at send
 	git := gitident.Identify(p.Cwd)
 	ctx := Context{adapter.Context{DeviceID: dev.DeviceID, AgentVersion: o.AgentVersion, SessionID: p.SessionID, Now: o.Now(), Git: git}}
@@ -182,8 +189,7 @@ func emit(a *agent.Agent, name string, p hookPayload, o HookOptions) error {
 		}))
 		carried = dropped
 	case "Stop", "SessionEnd":
-		// @spec: codex-adapter#no-rollout-no-turns
-		if locked && p.TranscriptPath != "" {
+		if locked {
 			res, err := TailEvents(ctx, p.TranscriptPath, store)
 			if err != nil {
 				agent.Logf(o.DataDir, "hook=%s harness=codex rollout read failed: %s", name, agent.ErrClass(err))

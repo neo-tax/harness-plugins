@@ -5,7 +5,7 @@ owner:
   - Firas Abuzaid
 created: 2026-12-12
 updated: 2026-12-12
-version: 3
+version: 4
 affects:
   - CONTEXT.md
   - internal/adapter/*.go
@@ -41,7 +41,7 @@ Researched against Codex 0.177.3's source (`openai/codex` at `rust-v0.177.3`) an
 - `opened-on-session-start`(tested): `SessionStart` produces one `session.opened` whose `source` is the payload's `source` as reported (`startup`, `resume`, `clear`, `compact`, or `fork`), whose `entrypoint` is the rollout's `originator` (for example `codex_exec`, `codex-tui`, or `Codex Desktop`), and whose `repo`, `branch`, and `head_sha` come from the payload's working directory at hook time.
 - `turns-from-rollout-tail`(tested): On `Stop` and `SessionEnd`, the adapter reads the session's rollout from its stored cursor to the end and emits one `session.turn` per turn not yet emitted.
 - `closed-on-session-end`(tested): `SessionEnd` produces one `session.closed` with the payload's `reason` and `side_usage` null.
-- `no-rollout-no-turns`(tested): A hook whose payload has no `transcript_path` (an ephemeral thread) reads nothing and still emits its `session.opened` or `session.closed`.
+- `no-rollout-no-events`(tested): A hook whose payload has no `transcript_path` (an ephemeral thread) emits nothing: such a thread can never have turns, and Codex Desktop starts one beside each real session, so sending its `session.opened` and `session.closed` would put an empty session in Neo.Tax for every real one. The hook still flushes the queue.
 
 ### Rollout parser
 
