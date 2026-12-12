@@ -56,7 +56,7 @@ var usageRecord = schema{
 var payloads = map[string]schema{
 	"session_meta": {
 		"id": keep, "session_id": keep, "parent_thread_id": keep, "timestamp": keep, "originator": keep,
-		"cli_version": keep, "source": source, "thread_source": keep, "model_provider": keep, "forked_from_id": keep,
+		"cli_version": keep, "source": source, "forked_from_id": keep,
 		"cwd": cwd, "git": nested,
 	},
 	"turn_context":       {"turn_id": keep, "root_turn_id": keep, "model": keep, "effort": keep},

@@ -17,13 +17,25 @@ Download the agent for each platform from this repository's [releases](https://g
 
 Make it executable on macOS and Linux. Any other path works too: change the paths in the hooks to match. On Windows, keep spaces out of the path: Codex runs a hook through the engineer's shell, `cmd` or PowerShell, and no quoting of a path with spaces runs in both.
 
-On Windows, create the folder fresh and lock it down before you copy the agent in. Unlike `Program Files`, a new folder under `ProgramData` lets any user add files to it, so an engineer could otherwise replace the agent that every user's hooks run. Delete the folder first in case someone created it already: its creator owns it and could have granted themselves access that resetting the permissions does not remove. The commands use well-known SIDs (SYSTEM, Administrators, Users) so they work in every Windows language:
+On Windows, lock the folder down before you copy the agent in, and again on every update. Unlike `Program Files`, a new folder under `ProgramData` lets any user add files to it, so an engineer could otherwise replace the agent that every user's hooks run. This block, run as an administrator, stops at the first failure. It refuses a folder that an administrator doesn't own, since its owner could have granted themselves access that resetting the permissions does not remove: inspect such a folder and delete it by hand. It uses well-known SIDs (SYSTEM, Administrators, Users) so it works in every Windows language:
 
 ```powershell
-Remove-Item -Recurse -Force -ErrorAction SilentlyContinue C:\ProgramData\Neo.Tax
-New-Item -ItemType Directory C:\ProgramData\Neo.Tax
-icacls C:\ProgramData\Neo.Tax /setowner "*S-1-5-32-544"
-icacls C:\ProgramData\Neo.Tax /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX"
+$ErrorActionPreference = 'Stop'
+$dir = 'C:\ProgramData\Neo.Tax'
+if (Test-Path -LiteralPath $dir) {
+  $owner = (Get-Acl -LiteralPath $dir).GetOwner([Security.Principal.SecurityIdentifier]).Value
+  if ($owner -notin 'S-1-5-32-544', 'S-1-5-18') { throw "$dir is owned by $owner, not an administrator: inspect it and delete it by hand" }
+} else {
+  New-Item -ItemType Directory -Path $dir | Out-Null
+}
+icacls $dir /setowner '*S-1-5-32-544' /T /L
+if ($LASTEXITCODE) { throw 'icacls /setowner failed' }
+icacls $dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX'
+if ($LASTEXITCODE) { throw 'icacls /grant failed' }
+if (Get-ChildItem -LiteralPath $dir -Force) {
+  icacls "$dir\*" /reset /T /L
+  if ($LASTEXITCODE) { throw 'icacls /reset failed' }
+}
 ```
 
 To update the agent, replace the file. Nothing updates it for you.
