@@ -4,8 +4,8 @@ kind: architectural
 owner:
   - Firas Abuzaid
 created: 2026-10-24
-updated: 2026-12-11
-version: 15
+updated: 2026-12-12
+version: 16
 affects:
   - contract/*.schema.json
   - contract/*.go
@@ -26,7 +26,7 @@ The plugin's ingest endpoint is one of Neo.Tax's two entry points into the sessi
 ## Requirements
 
 - `schema-is-source-of-truth`(tested): Every request and response body is defined by a JSON Schema document in this repository's contract directory, and no Go type or TypeScript type is authoritative over it.
-- `five-schema-documents`(tested): The contract consists of five schema documents: session event, ingest request, ingest response, enrollment, and telemetry credential.
+- `six-schema-documents`(tested): The contract consists of six schema documents: session event, ingest request, ingest response, enrollment, telemetry credential, and Gateway key.
 - `contract-version-on-every-request`(tested): Every request carries a `contract_version` string, and the server rejects a version it does not accept with a response that names the versions it does.
 - `breaking-change-is-new-version`(built): A change that would make a previously valid request invalid, or change the meaning of an existing field, is published under a new `contract_version`; additive optional fields are not.
   - status-reason: contract.Version in contract/contract.go names the published version; whether a schema change is breaking is decided in review, not by a test
@@ -65,6 +65,8 @@ The plugin's ingest endpoint is one of Neo.Tax's two entry points into the sessi
 - `email-confirmed-by-values`(tested): `email_confirmed_by` is one of `engineer` or `auto`.
 - `telemetry-credential-exchange`(tested): A device trades its device key, sent as the bearer token, for a telemetry credential by posting `contract_version` alone to `{ingest_base_url}/v1/telemetry-credentials`; a successful response carries `telemetry_credential` and `expires_at` and may carry other fields, and a 401 or 403 means the device key was refused, as on `/v1/events`. It is the agent's side of platform-new's `otlp-ingest#telemetry-credential-exchange`.
   - status-reason: contract/telemetry-credential.schema.json and `(*ingest.Client).TelemetryCredential`, tested in contract/types_test.go and internal/telemetry/credential_test.go against the fake ingest server; the server in platform-new #5743, merged and deployed, answers this shape and ignores the body, and does not yet vendor this schema (`platform-vendors-pinned-copy`)
+- `gateway-key-exchange`(tested): A device asks for a Gateway key by posting `contract_version` alone, with its device key as the bearer token, to `{ingest_base_url}/v1/gateway-key`; a successful response carries `gateway_key` and `base_url` and may carry other fields. A 401 means the device key was refused, a 403 that the organization's Managed gateway is not on, a 409 that an overlapping request on the same device was issued a newer key, and a 429 that the device has been issued too many keys. It is the agent's side of platform-new's `managed-gateway#key-for-device`.
+  - status-reason: contract/gateway-key.schema.json and `(*ingest.Client).GatewayKey`, tested in contract/types_test.go and internal/gateway/key_test.go against the fake ingest server; unmerged: the server is platform-new #6067, in projects/server/src/harness-ingest/harness-ingest.controller.ts, which answers this shape
 - `auth-errors-are-distinct`(built): The server distinguishes an invalid or revoked device key (401), a device key that is valid but not permitted to ingest (403), and a schema failure (422) by status code, because the agent reacts to each differently.
   - status-reason: unmerged: built in platform-new #5601, which is still open, in projects/server/src/harness-ingest/harness-ingest.controller.ts; 401 and 422 are tested, 403 is reserved because a device has no state between live and revoked
 - `platform-vendors-pinned-copy`(approved): Neo.Tax's server validates incoming requests against a vendored copy of these schemas, and a CI check in that repository fails when the copy differs from the tagged release it pins.

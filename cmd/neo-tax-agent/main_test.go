@@ -173,6 +173,41 @@ func TestOtelHeadersCommand(t *testing.T) {
 	}
 }
 
+// @spec: managed-gateway-key#gateway-key-command
+// @spec: managed-gateway-key#refusals-reported
+func TestGatewayKeyCommand(t *testing.T) {
+	startBackfill = func(string, bool) error { return nil }
+	srv := httptest.NewServer(fakeingest.New(fakeingest.Options{}))
+	defer srv.Close()
+	dir := t.TempDir()
+	var out, errOut bytes.Buffer
+	if code := run([]string{"gateway-key", "--data-dir", dir}, nil, &out, &errOut); code != 1 || out.Len() != 0 {
+		t.Fatalf("not enrolled: exit %d, stdout %q", code, out.String())
+	}
+	if !strings.Contains(errOut.String(), "not enrolled") {
+		t.Fatalf("stderr %q", errOut.String())
+	}
+	if code := run([]string{"login", "--data-dir", dir, "--server", srv.URL, "--token-stdin", "--email", "e@example.com"}, strings.NewReader("t\n"), &out, &errOut); code != 0 {
+		t.Fatalf("login: exit %d: %s", code, errOut.String())
+	}
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"gateway-key", "--data-dir", dir}, nil, &out, &errOut); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	key := out.String()
+	if !strings.HasPrefix(key, "sk-or-v1-fake-") || strings.ContainsAny(key, " \n") {
+		t.Fatalf("stdout %q, want the key alone", key)
+	}
+	if errOut.Len() != 0 {
+		t.Fatalf("stderr on success: %q", errOut.String())
+	}
+	log, _ := os.ReadFile(filepath.Join(dir, "agent.log"))
+	if strings.Contains(string(log), key) {
+		t.Fatal("the Gateway key reached agent.log")
+	}
+}
+
 // Only a launcher-named binary in a bin directory names a data directory;
 // a go install or Homebrew bin does not.
 // @spec: claude-code-telemetry-export#stable-helper-path

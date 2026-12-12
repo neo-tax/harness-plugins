@@ -1,0 +1,69 @@
+---
+id: managed-gateway-key
+kind: architectural
+owner:
+  - Firas Abuzaid
+created: 2026-12-12
+updated: 2026-12-12
+version: 1
+affects:
+  - internal/gateway/*.go
+  - cmd/neo-tax-agent/main.go
+  - cmd/neo-tax-agent/main_test.go
+  - internal/fakeingest/gateway.go
+  - internal/fakeingest/server.go
+  - internal/ingest/client.go
+  - deploy/claude-code/managed-settings.gateway.json
+  - e2e/launcher_test.go
+  - internal/enroll/enroll.go
+  - deploy/claude-code/managedsettings_test.go
+  - deploy/claude-code/README.md
+---
+
+# Managed gateway key
+
+Governs the agent's side of a Managed gateway: the `gateway-key` command Claude Code runs as its `apiKeyHelper` to get the device's Gateway key, and the managed settings that point Claude Code at the gateway. The server's side (issuing keys, one per device, rate limits, revocation) is platform-new's `docs/specs/architectural/platform/managed-gateway.spec.md`, cited here as `managed-gateway`. The exchange itself is part of the wire contract, `session-event-wire-contract#gateway-key-exchange`.
+
+## Requirements
+
+### The command
+
+- `gateway-key-command`(tested): The agent's `gateway-key` command prints the device's Gateway key alone on standard output. It prints the cached key while OpenRouter accepts it, and asks Neo.Tax for a new one only when none is cached or OpenRouter rejects the cached one, as `managed-gateway#key-not-stored` requires of the agent.
+  - status-reason: `neo-tax-agent gateway-key` in cmd/neo-tax-agent/main.go over internal/gateway/key.go; TestNoCachedKeyFetchesAndCachesOne, TestCachedKeyOpenRouterAcceptsIsReused, and TestCachedKeyOpenRouterRejectsIsReplaced in internal/gateway/key_test.go and TestGatewayKeyCommand in cmd/neo-tax-agent/main_test.go, against the fake ingest server
+- `cached-key-checked-with-openrouter`(tested): The command checks a cached key by asking OpenRouter about it at `{base_url}/v1/key`, the base URL Neo.Tax issued it with. A 401 there means OpenRouter rejects the key; any other answer, or none, keeps the cached key, so an OpenRouter outage never makes a device churn keys.
+  - status-reason: `rejectedByOpenRouter` in internal/gateway/key.go; TestCachedKeyOpenRouterRejectsIsReplaced and TestUnreachableOpenRouterKeepsCachedKey. That OpenRouter answers 401 at `/api/v1/key` for a deleted key is taken from its API reference and not yet checked against OpenRouter
+- `key-cached-privately`(tested): The command caches the key and its base URL in the plugin data directory, readable by the engineer alone, and a new enrollment deletes the cache, since the key belongs to the device that fetched it.
+  - status-reason: internal/gateway/key.go writes `gateway-key.json` mode 0600 by rename, and `enroll.Login` deletes it; TestNoCachedKeyFetchesAndCachesOne and TestLoginDeletesCache
+- `refusals-reported`(tested): On any failure the command prints nothing on standard output and exits non-zero, with a reason on standard error and in the agent's log that carries no key. A device that is not enrolled or needs re-enrollment makes no request. A 401 from Neo.Tax marks the device as needing re-enrollment, as on `/v1/events`, and deletes the cache; a 403 means the organization's gateway is not on and changes nothing on the device; a 429 means the device has fetched too many keys this hour.
+  - status-reason: `Key` in internal/gateway/key.go and `gatewayKeyFailure` in cmd/neo-tax-agent/main.go; TestNotEnrolledMakesNoRequest, TestNeedsEnrollmentMakesNoRequest, TestRefusedDeviceKeyFlagsReenrollmentAndDeletesCache, TestGatewayOffLeavesTheDeviceEnrolled, TestRateLimitedAndServerErrorsFail, and TestGatewayKeyCommand, which also checks the key never reaches agent.log
+- `one-fetch-at-a-time`(tested): Runs of the command on one device take turns from reading the cache to saving a new key, so a run that starts while another is fetching prints the key that one caches instead of fetching a key of its own, which would make Neo.Tax delete the first.
+  - status-reason: a file lock, `gateway-key.lock` in the plugin data directory, in internal/gateway/key.go; TestConcurrentRunsShareOneFetch
+- `superseded-key-replaced`(tested): When Neo.Tax answers 409, which `one-fetch-at-a-time` makes rare, because an overlapping request on the same device was issued a newer key, the command waits briefly for that request to cache its key and prints it.
+  - status-reason: `awaitNewerKey` in internal/gateway/key.go looks for a different cached key ten times, 300ms apart; TestSupersededRequestUsesTheNewerCachedKey and TestSupersededRequestWithNoNewerKeyFails
+- `stable-helper-path-for-gateway-key`(tested): The command runs through the same stable path as `otel-headers` (`claude-code-telemetry-export#stable-helper-path`), so `apiKeyHelper` survives plugin updates.
+  - status-reason: the command finds its data directory as otel-headers does; TestOtelHeadersThroughStableLink in e2e/launcher_test.go also runs gateway-key through the link with an empty environment, and TestGatewaySettingsAddTheGatewayToTheTelemetrySettings checks the helper path
+
+### Managed settings
+
+- `managed-settings-gateway`(tested): `deploy/claude-code/managed-settings.gateway.json` is the managed settings for an organization whose Managed gateway is on: everything `managed-settings.json` sets, plus `apiKeyHelper` set to the agent's `gateway-key` command on the stable path, `ANTHROPIC_BASE_URL` set to OpenRouter's Anthropic-compatible base URL, `https://openrouter.ai/api`, and `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` set empty, since Claude Code prefers either over `apiKeyHelper` and would send an engineer's own Anthropic credential to OpenRouter.
+  - status-reason: deploy/claude-code/managed-settings.gateway.json, checked by TestGatewaySettingsAddTheGatewayToTheTelemetrySettings; deploy/claude-code/README.md says to deliver it through device management and gives the Windows value
+- `mdm-honors-gateway-settings`(approved): Claude Code honors `apiKeyHelper` and `ANTHROPIC_BASE_URL` together when both come from MDM-managed settings, since it ignores server-managed settings once the base URL points at a custom gateway.
+
+### Local testing
+
+- `fake-ingest-issues-gateway-keys`(tested): The fake ingest server issues Gateway keys at `/v1/gateway-key` under a live device key, with faults for each refusal above, and answers OpenRouter's key check for the keys it issued at the base URL it returns, so the command runs end to end against it.
+  - status-reason: internal/fakeingest/gateway.go, with the `conflict` and `rate_limited` faults; exercised by every test in internal/gateway/key_test.go
+
+## Design Notes
+
+Claude Code runs `apiKeyHelper` at startup and again when a call is refused with a 401, and the helper is not told why it ran. So the command cannot trust that a run means the key was rejected: a new key on every run would make each Claude Code start churn a key at OpenRouter, and `managed-gateway#key-fetch-rate-limited` would soon refuse them. Asking OpenRouter about the cached key is one cheap call that tells a rejected key from a working one, and treating anything but a 401 as "keep it" means an OpenRouter outage costs nothing extra.
+
+A 403 from Neo.Tax here is not the device key being refused, unlike on `/v1/events`: the device is live, and its organization's gateway is off. Marking the device for re-enrollment would stop its session events for no reason.
+
+Two Claude Code sessions starting at once on a device with no cached key would both ask for one, and Neo.Tax keeps one key per device (`managed-gateway#one-key-per-device`), deleting the first. So runs take turns under a file lock, and the second reads the key the first cached. Neo.Tax's 409 for the older of two overlapping requests remains a backstop: that request's key is already deleted at OpenRouter, so the command waits for the newer request to cache its key rather than failing the session's start.
+
+The gateway settings are a superset of the telemetry settings, not a second file to layer on, because a machine takes one managed settings file.
+
+## Open Questions
+
+- Whether Claude Code honors `apiKeyHelper` together with `ANTHROPIC_BASE_URL` from MDM-managed settings (`mdm-honors-gateway-settings`), and whether the managed empty `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` override ones the engineer exports in their shell; both must be checked by hand against a real Managed gateway, as `claude-code-telemetry-export#device-bound-telemetry` was.
