@@ -140,7 +140,14 @@ func TestGatewaySettingsAddTheGatewayToTheTelemetrySettings(t *testing.T) {
 	if gwEnv["ANTHROPIC_BASE_URL"] != "https://openrouter.ai/api" {
 		t.Errorf("ANTHROPIC_BASE_URL = %v, want OpenRouter's Anthropic-compatible base URL", gwEnv["ANTHROPIC_BASE_URL"])
 	}
-	if len(gw) != len(base)+1 || len(gwEnv) != len(base["env"].(map[string]any))+1 {
-		t.Error("the gateway settings add only apiKeyHelper and ANTHROPIC_BASE_URL to managed-settings.json")
+	// Claude Code prefers either of these over apiKeyHelper, so one an
+	// engineer exports would be sent to OpenRouter in place of the Gateway key.
+	for _, k := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"} {
+		if v, ok := gwEnv[k]; !ok || v != "" {
+			t.Errorf("%s = %v, want it set empty", k, v)
+		}
+	}
+	if len(gw) != len(base)+1 || len(gwEnv) != len(base["env"].(map[string]any))+3 {
+		t.Error("the gateway settings add only apiKeyHelper, ANTHROPIC_BASE_URL, and the blanked credentials to managed-settings.json")
 	}
 }

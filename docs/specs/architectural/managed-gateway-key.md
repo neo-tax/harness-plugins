@@ -45,7 +45,7 @@ Governs the agent's side of a Managed gateway: the `gateway-key` command Claude 
 
 ### Managed settings
 
-- `managed-settings-gateway`(tested): `deploy/claude-code/managed-settings.gateway.json` is the managed settings for an organization whose Managed gateway is on: everything `managed-settings.json` sets, plus `apiKeyHelper` set to the agent's `gateway-key` command on the stable path and `ANTHROPIC_BASE_URL` set to OpenRouter's Anthropic-compatible base URL, `https://openrouter.ai/api`.
+- `managed-settings-gateway`(tested): `deploy/claude-code/managed-settings.gateway.json` is the managed settings for an organization whose Managed gateway is on: everything `managed-settings.json` sets, plus `apiKeyHelper` set to the agent's `gateway-key` command on the stable path, `ANTHROPIC_BASE_URL` set to OpenRouter's Anthropic-compatible base URL, `https://openrouter.ai/api`, and `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` set empty, since Claude Code prefers either over `apiKeyHelper` and would send an engineer's own Anthropic credential to OpenRouter.
   - status-reason: deploy/claude-code/managed-settings.gateway.json, checked by TestGatewaySettingsAddTheGatewayToTheTelemetrySettings; deploy/claude-code/README.md says to deliver it through device management and gives the Windows value
 - `mdm-honors-gateway-settings`(approved): Claude Code honors `apiKeyHelper` and `ANTHROPIC_BASE_URL` together when both come from MDM-managed settings, since it ignores server-managed settings once the base URL points at a custom gateway.
 
@@ -66,4 +66,4 @@ The gateway settings are a superset of the telemetry settings, not a second file
 
 ## Open Questions
 
-- Whether Claude Code honors `apiKeyHelper` together with `ANTHROPIC_BASE_URL` from MDM-managed settings (`mdm-honors-gateway-settings`); it must be checked by hand against a real Managed gateway, as `claude-code-telemetry-export#device-bound-telemetry` was.
+- Whether Claude Code honors `apiKeyHelper` together with `ANTHROPIC_BASE_URL` from MDM-managed settings (`mdm-honors-gateway-settings`), and whether the managed empty `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` override ones the engineer exports in their shell; both must be checked by hand against a real Managed gateway, as `claude-code-telemetry-export#device-bound-telemetry` was.

@@ -45,6 +45,7 @@ If Neo.Tax runs a Managed gateway for your organization, deploy [`managed-settin
 
 - **`apiKeyHelper`** runs the plugin's agent, which hands Claude Code this machine's Gateway key. Each machine fetches its own key from Neo.Tax with its device key and keeps it on the machine, so there's no key to paste or rotate. A machine gets no key until the engineer has run `/neo-tax:login`, and loses it if you revoke its device in Neo.Tax.
 - **`ANTHROPIC_BASE_URL`** points Claude Code at OpenRouter's Anthropic-compatible endpoint, `https://openrouter.ai/api`.
+- **`ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are set empty.** Claude Code prefers either over `apiKeyHelper`, so an engineer's own Anthropic key would otherwise be sent to OpenRouter instead of the Gateway key.
 - **Deliver it through device management (Option 2), not the admin console.** Claude Code skips server-managed settings once `ANTHROPIC_BASE_URL` points at a gateway or an `apiKeyHelper` is set.
 - **On Windows**, use `"apiKeyHelper": "\"%USERPROFILE%\\.claude\\plugins\\data\\neo-tax-neo-tax-plugins\\bin\\neo-tax-agent.cmd\" gateway-key"`, for the same reason as `otelHeadersHelper` above.
 
