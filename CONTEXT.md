@@ -16,6 +16,12 @@ The code that runs on an engineer's machine to observe AI coding sessions and re
 
 **Session**: One conversation an engineer has with a harness, identified by the harness's own session id.
 
+**Thread**: Codex's own unit of conversation, with its own thread id and rollout. A session is its root thread; a subagent (Codex's `guardian` auto-reviewer, a spawned agent) runs as another thread that names the root thread as its session. _Avoid_: conversation, chat
+
+**Rollout**: Codex's transcript of one thread, a JSONL file under `$CODEX_HOME/sessions/YYYY/MM/DD/`, compressed to `.jsonl.zst` once it has been idle for a week. _Avoid_: log, history file
+
+**Managed hook**: A hook an admin deploys through the harness's managed configuration (for Codex, `requirements.toml` or `/etc/codex/hooks.json`) rather than through a plugin, so it runs without the engineer trusting or installing anything. _Avoid_: system hook, MDM hook
+
 **Session event**: A normalized record the agent emits about a session (opened, turn, PR linked, closed), carrying only the device id and non-personal session metadata. _Avoid_: event, usage record, telemetry
 
 **Turn**: One API call's assistant response within a session; the unit at which usage is reported. A session event identifies it by the harness's message id, and the server joins it with telemetry on its call ids. A turn produced by a subagent belongs to the parent session and carries the subagent's id. A turn that arrived as a session event is a plugin turn; one that arrived only as telemetry is a telemetry-only turn. _Avoid_: request, response, step
