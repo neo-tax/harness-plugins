@@ -67,7 +67,7 @@ func TestLoginWithoutTerminalUsesTheBrowserForm(t *testing.T) {
 	if code := run([]string{"login", "--data-dir", dir, "--server", srv.URL}, strings.NewReader("t\n"), &out, &errOut); code != 0 {
 		t.Fatalf("exit %d: %s%s", code, out.String(), errOut.String())
 	}
-	if !strings.Contains(out.String(), " login --data-dir ") || !strings.Contains(out.String(), " --server "+srv.URL) {
+	if !strings.Contains(out.String(), " login --harness claude-code --data-dir ") || !strings.Contains(out.String(), " --server "+srv.URL) {
 		t.Errorf("no terminal command for this server:\n%s", out.String())
 	}
 	if d, err := enroll.Load(dir); err != nil || d.Email != "e@example.com" {
@@ -328,5 +328,32 @@ func TestCodexSessionStartRemindsToEnroll(t *testing.T) {
 	run([]string{"hook", "--harness", "codex", "SessionStart"}, strings.NewReader(in), &stdout, &stderr)
 	if stdout.Len() != 0 {
 		t.Fatalf("reminded twice: %q", stdout.String())
+	}
+}
+
+// The login command a Codex engineer is told to run in a terminal enrolls
+// for Codex, not Claude Code.
+// @spec: codex-adapter#enrollment-without-plugin
+func TestCodexTerminalCommand(t *testing.T) {
+	if c := terminalCommand("codex", "/d", ""); !strings.Contains(c, " login --harness codex --data-dir /d") {
+		t.Fatalf("%q", c)
+	}
+	if c := terminalCommand("claude-code", "/d", ""); !strings.Contains(c, " login --harness claude-code --data-dir /d") {
+		t.Fatalf("%q", c)
+	}
+}
+
+// A Codex backfill on a device that has not enrolled names the command that
+// enrolls it, which works with or without the plugin.
+// @spec: codex-adapter#enrollment-without-plugin
+func TestCodexBackfillBeforeEnrollingNamesLogin(t *testing.T) {
+	t.Setenv("CODEX_HOME", t.TempDir())
+	t.Setenv("NEO_TAX_DATA_DIR", "")
+	var out, errOut bytes.Buffer
+	if code := run([]string{"backfill", "--harness", "codex"}, strings.NewReader(""), &out, &errOut); code != 1 {
+		t.Fatalf("exit %d", code)
+	}
+	if s := errOut.String(); !strings.Contains(s, " login --harness codex") || strings.Contains(s, "neo-tax:login") {
+		t.Fatalf("stderr %q", s)
 	}
 }

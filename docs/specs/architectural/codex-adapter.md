@@ -5,7 +5,7 @@ owner:
   - Firas Abuzaid
 created: 2026-12-12
 updated: 2026-12-12
-version: 1
+version: 2
 affects:
   - CONTEXT.md
   - internal/adapter/codex/*.go
@@ -35,7 +35,7 @@ Researched against Codex 0.177.3's source (`openai/codex` at `rust-v0.177.3`) an
 
 - `hook-set`(tested): The adapter registers exactly the `SessionStart`, `Stop`, and `SessionEnd` hooks.
 - `hook-command-shape`(tested): Each hook execs the agent as `neo-tax-agent hook --harness codex <hook name>`, with Codex's JSON payload on standard input.
-- `hooks-hand-off`(tested): Every hook is registered synchronously and returns at once. It reduces the payload to the fields the adapter reads, starts a detached agent process that reads, queues, and flushes, hands it the reduced payload, prints nothing to standard output, and exits 0.
+- `hooks-hand-off`(tested): Every hook is registered synchronously and returns at once. It reduces the payload to the fields the adapter reads, starts a detached agent process that reads, queues, and flushes, hands it the reduced payload, and exits 0. It prints nothing to standard output except the enrollment reminder (`enrollment-without-plugin`).
 - `payload-reduced-before-handoff`(tested): The detached process receives only `session_id`, `transcript_path`, `cwd`, `source`, and `reason`; fields that carry model output, such as `last_assistant_message`, are dropped before anything leaves the hook's own process.
 - `opened-on-session-start`(tested): `SessionStart` produces one `session.opened` whose `source` is the payload's `source` as reported (`startup`, `resume`, `clear`, `compact`, or `fork`), whose `entrypoint` is the rollout's `originator` (for example `codex_exec`, `codex-tui`, or `Codex Desktop`), and whose `repo`, `branch`, and `head_sha` come from the payload's working directory at hook time.
 - `turns-from-rollout-tail`(tested): On `Stop` and `SessionEnd`, the adapter reads the session's rollout from its stored cursor to the end and emits one `session.turn` per turn not yet emitted.
@@ -62,10 +62,10 @@ Researched against Codex 0.177.3's source (`openai/codex` at `rust-v0.177.3`) an
 ### Backfill
 
 - `backfill-sessions`(tested): `neo-tax-agent backfill --harness codex` sends, through the shared backfill driver (`event-queue-and-backfill`), every Codex session whose main rollout no hook or earlier backfill has read: the main rollouts under `$CODEX_HOME/sessions` and `$CODEX_HOME/archived_sessions`, plain or compressed, newest first, each with its subagents' rollouts.
-- `backfill-main-rollouts-only`(tested): A backfill reads as a main rollout only a file named `rollout-<time>-<thread id>.jsonl` or `.jsonl.zst` whose `session_meta` names that thread id as both its `id` and its `session_id`. Any other file is skipped, so no file name a person chose reaches an event; subagent rollouts are read with their session's main rollout.
+- `backfill-main-rollouts-only`(tested): A backfill reads as a main rollout only a file named `rollout-<time>-<thread id>.jsonl` or `.jsonl.zst` whose `session_meta` names that thread id as both its `id` and its `session_id`. No other file is read as a main rollout, so no file name a person chose reaches an event. Subagent rollouts, found among the same files by their `session_meta`, are read with their session's main rollout.
 - `backfill-opened-from-session-meta`(tested): A backfilled session's `session.opened` has `started_at` from its `session_meta` `timestamp`, `entrypoint` from its `originator`, `source` `fork` when it records `forked_from_id` and null otherwise, and `repo`, `branch`, and `head_sha` from its `git`; its turns carry the same `branch` and `head_sha`.
 - `backfill-no-close`(tested): A backfilled session gets no `session.closed`, since a rollout does not record when its session ended.
-- `backfill-after-login`(tested): `neo-tax-agent login --harness codex` starts a Codex backfill once the device is enrolled, and says beforehand that enrolling sends the sessions already on the machine.
+- `backfill-after-login`(tested): `neo-tax-agent login --harness codex` starts a Codex backfill once the device is enrolled, and says beforehand that enrolling sends the sessions already on the machine. Codex keeps no account email on disk, so unlike Claude Code's login (`device-enrollment`) no email is offered as a candidate; the engineer types theirs.
 
 ### Packaging and fleet rollout
 
@@ -73,8 +73,8 @@ Researched against Codex 0.177.3's source (`openai/codex` at `rust-v0.177.3`) an
 - `codex-plugin`(tested): `plugins/codex` is a Codex plugin named `neo-tax`: a `.codex-plugin/plugin.json` manifest, `hooks/hooks.json`, the `login` and `backfill` skills, and the same launcher as the Claude Code plugin.
 - `launcher-detects-harness`(tested): The launcher reads its version from whichever manifest its plugin has, and in a plugin with a `.codex-plugin` manifest it runs the agent for Codex. It says so by setting `NEO_TAX_HARNESS`, which the agent reads when no `--harness` is given (the Claude Code plugin's hooks pass none), and always sets it from the manifest, never keeping one inherited from a parent process.
 - `codex-marketplace`(tested): `.agents/plugins/marketplace.json` names the marketplace `neo-tax-plugins` and lists `neo-tax` with a `git-subdir` source of this repository's `plugins/codex` at the release tag. Codex reads it before `.claude-plugin/marketplace.json`, which keeps listing the Claude Code plugin.
-- `managed-hooks-files`(tested): `deploy/codex` holds the `requirements.toml` hooks block and the `/etc/codex/hooks.json` an admin deploys, which run the agent at an absolute path with the same hooks and arguments as the plugin.
-- `enrollment-without-plugin`(tested): An engineer whose hooks an admin deployed enrolls by running `neo-tax-agent login --harness codex`. Until the device is enrolled, `SessionStart` shows the engineer a message naming that command, at most once a day.
+- `managed-hooks-files`(tested): `deploy/codex` holds the `requirements.toml` hooks block and the `/etc/codex/hooks.json` an admin deploys, which run the agent at an absolute path (`commandWindows` naming the `.exe` on Windows) with the same hooks, arguments, and timeouts as the plugin. The `requirements.toml` snippet also sets `[features] hooks = true`, so engineers cannot turn hooks off.
+- `enrollment-without-plugin`(tested): An engineer whose hooks an admin deployed enrolls by running `neo-tax-agent login --harness codex`. Until the device is enrolled, `SessionStart` shows the engineer a message naming that command, at most once a day; plugin installs get it too, and the command works there as well. Every message a Codex engineer sees about enrolling or backfilling names the agent's own commands and Codex, never Claude Code's skills.
 
 ## Design Notes
 

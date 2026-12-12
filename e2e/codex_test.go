@@ -205,3 +205,21 @@ func TestCodexBackfillAfterLogin(t *testing.T) {
 		t.Fatalf("sessions %v", byID)
 	}
 }
+
+// A hook returns at once even when Neo.Tax stalls, because the detached
+// agent, not the hook's own process, flushes; the turns still arrive.
+// @spec: codex-adapter#hooks-hand-off
+func TestCodexHookReturnsWhileIngestStalls(t *testing.T) {
+	w := newCodexWorld(t)
+	w.login()
+	w.writeRollouts()
+	w.hook("SessionStart", map[string]any{"source": "startup"})
+	w.waitFor(1)
+	w.fault("stall", 1)
+	w.hook("Stop", map[string]any{"turn_id": "turn-2"}) // fails if it takes 2s
+	// Past the stalled flush's 15s timeout.
+	time.Sleep(16 * time.Second)
+	if k := kinds(w.waitFor(5)); k != "opened,turn,turn,turn,turn" {
+		t.Fatalf("recorded %s", k)
+	}
+}

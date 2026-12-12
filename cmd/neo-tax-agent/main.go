@@ -143,7 +143,7 @@ func otelHeaders(args []string, stdout, stderr io.Writer) int {
 		d = executableDataDir()
 	}
 	if d == "" {
-		fmt.Fprintln(stderr, "neo-tax-agent: no plugin data directory; pass --data-dir")
+		fmt.Fprintln(stderr, "neo-tax-agent: no agent data directory; pass --data-dir")
 		return 1
 	}
 	// The harness waits on this command, so a hung server must not stall it.
@@ -322,7 +322,7 @@ func login(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		accountEmail = nil // Codex keeps no account email on disk
 	}
 	if d == "" {
-		fmt.Fprintln(stderr, "neo-tax-agent: no plugin data directory; pass --data-dir")
+		fmt.Fprintln(stderr, "neo-tax-agent: no agent data directory; pass --data-dir")
 		return 2
 	}
 	// The token is never taken as an argument, where ps and shell history
@@ -376,10 +376,10 @@ func login(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// never passes through the harness conversation.
 	err := enroll.Login(context.Background(), enroll.Options{
 		DataDir: d, Server: *server, Token: token, Email: *email,
-		Harness: *harness, AgentVersion: Version,
+		Harness: *harness, HarnessName: harnessNames[*harness], Retry: loginRetry(*harness), AgentVersion: Version,
 		AccountEmail: accountEmail,
 		Interactive:  interactive, In: stdin, Out: stdout, ReadSecret: readSecret,
-		Browser: !interactive, OpenURL: browserOpener(), TerminalCommand: terminalCommand(d, *server),
+		Browser: !interactive, OpenURL: browserOpener(), TerminalCommand: terminalCommand(*harness, d, *server),
 		Notice: backfillNotice(*harness),
 		HTTP:   &http.Client{Timeout: 30 * time.Second},
 	})
@@ -396,7 +396,11 @@ func login(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// @spec: device-enrollment#backfill-after-interactive-login
 	// @spec: codex-adapter#backfill-after-login
 	if err := startBackfill(*harness, d, false); err != nil {
-		fmt.Fprintln(stderr, "neo-tax-agent: could not start the backfill; run neo-tax:backfill:", err)
+		again := "neo-tax:backfill"
+		if *harness == codex.Harness {
+			again = selfCommand("backfill --harness codex")
+		}
+		fmt.Fprintf(stderr, "neo-tax-agent: could not start the backfill; run %s: %v\n", again, err)
 		return 0
 	}
 	fmt.Fprintln(stdout, "Sending Neo.Tax the usage metadata of your past "+harnessNames[*harness]+" sessions in the background. "+neverSent)
@@ -435,31 +439,56 @@ func browserOpener() func(string) error {
 // terminalCommand is this login command as an engineer would type it in a
 // terminal: this binary, with the data directory the harness would use and
 // the server this login was pointed at, which their shell may not set.
-func terminalCommand(dataDir, server string) string {
+func terminalCommand(harness, dataDir, server string) string {
 	self, err := os.Executable()
 	if err != nil {
 		self = "neo-tax-agent"
 	}
-	c := shellQuote(self) + " login --data-dir " + shellQuote(dataDir)
+	c := shellQuote(self) + " login --harness " + harness + " --data-dir " + shellQuote(dataDir)
 	if server != "" && server != enroll.DefaultServer {
 		c += " --server " + shellQuote(server)
 	}
 	return c
 }
 
+// loginRetry is how an engineer logs in again, completing "Run ... again":
+// Claude Code's login skill, or for Codex, whose engineer may have no
+// plugin and so no skill, this binary's login command.
+func loginRetry(harness string) string {
+	if harness == codex.Harness {
+		return loginCommand(harness) + " in a terminal"
+	}
+	return ""
+}
+
+// loginHint is how an engineer enrolls: Claude Code's login skill, or this
+// binary's login command for Codex.
+func loginHint(harness string) string {
+	if harness == codex.Harness {
+		return loginCommand(harness)
+	}
+	return "neo-tax:login"
+}
+
 // loginCommand is the command that enrolls this device for harness, as an
 // engineer would type it in a terminal: this binary, wherever an admin or
-// the plugin put it. On Windows it is written for PowerShell, the default
-// terminal there.
+// the plugin put it.
 func loginCommand(harness string) string {
+	return selfCommand("login --harness " + harness)
+}
+
+// selfCommand is this binary run with args, as an engineer would type it in
+// a terminal. On Windows it is written for PowerShell, the default terminal
+// there.
+func selfCommand(args string) string {
 	self, err := os.Executable()
 	if err != nil {
 		self = "neo-tax-agent"
 	}
 	if runtime.GOOS == "windows" {
-		return `& "` + self + `" login --harness ` + harness
+		return `& "` + self + `" ` + args
 	}
-	return shellQuote(self) + " login --harness " + harness
+	return shellQuote(self) + " " + args
 }
 
 func shellQuote(s string) string {
@@ -507,7 +536,7 @@ func backfillCommand(args []string, stdout, stderr io.Writer) int {
 	}
 	d := harnessDataDir(*harness, *dir)
 	if d == "" {
-		fmt.Fprintln(stderr, "neo-tax-agent: no plugin data directory; pass --data-dir")
+		fmt.Fprintln(stderr, "neo-tax-agent: no agent data directory; pass --data-dir")
 		return 2
 	}
 	if *background {
@@ -515,6 +544,9 @@ func backfillCommand(args []string, stdout, stderr io.Writer) int {
 		case errors.Is(err, backfill.ErrRunning):
 			fmt.Fprintln(stdout, "A backfill is already running.")
 			return 0
+		case errors.Is(err, backfill.ErrCannotSend):
+			fmt.Fprintf(stderr, "neo-tax-agent: %v: run %s\n", err, loginHint(*harness))
+			return 1
 		case err != nil:
 			fmt.Fprintln(stderr, "neo-tax-agent:", err)
 			return 1
@@ -528,7 +560,7 @@ func backfillCommand(args []string, stdout, stderr io.Writer) int {
 	}
 	var err error
 	if *harness == codex.Harness {
-		err = codex.Backfill(context.Background(), codex.BackfillOptions{DataDir: d, AgentVersion: Version, Out: stdout, Restart: *restart})
+		err = codex.Backfill(context.Background(), codex.BackfillOptions{DataDir: d, AgentVersion: Version, Out: stdout, Restart: *restart, Again: selfCommand("backfill --harness codex")})
 	} else {
 		err = claudecode.Backfill(context.Background(), claudecode.BackfillOptions{DataDir: d, AgentVersion: Version, Out: stdout, Restart: *restart})
 	}
@@ -546,6 +578,10 @@ func backfillCommand(args []string, stdout, stderr io.Writer) int {
 			reason = "cursor lock busy"
 		}
 		agent.Logf(d, "backfill failed: %s", reason)
+		if errors.Is(err, backfill.ErrCannotSend) {
+			fmt.Fprintf(stderr, "neo-tax-agent: %v: run %s\n", err, loginHint(*harness))
+			return 1
+		}
 		fmt.Fprintln(stderr, "neo-tax-agent:", err)
 		return 1
 	}

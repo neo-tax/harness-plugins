@@ -29,7 +29,7 @@ var (
 	ErrRunning = errors.New("a backfill is already running")
 	// ErrCannotSend means the device is not enrolled or needs re-enrollment,
 	// so a backfill would only fill the queue.
-	ErrCannotSend = errors.New("this device cannot send yet; run neo-tax:login first")
+	ErrCannotSend = errors.New("this device cannot send yet; enroll it first")
 )
 
 // Session is one session's main transcript on disk and its modification
@@ -65,11 +65,14 @@ type Source interface {
 // Options configures a backfill.
 type Options struct {
 	DataDir string
-	// Harness is the harness's name as engineers know it, for messages.
-	Harness string
-	Now     func() time.Time
-	HTTP    *http.Client
-	Out     io.Writer
+	// HarnessName is the harness as engineers know it, for messages.
+	HarnessName string
+	// Again is how the engineer runs the backfill again, as it completes
+	// "Run ... again later"; Claude Code's backfill skill when empty.
+	Again string
+	Now   func() time.Time
+	HTTP  *http.Client
+	Out   io.Writer
 	// QueueLimit is how many bytes the queue may hold before the backfill
 	// stops reading transcripts and waits for the queue to drain. Defaults
 	// to half the queue cap, so the cap never evicts the newest sessions a
@@ -266,6 +269,10 @@ func Run(ctx context.Context, o Options, src Source) error {
 		}
 		writeStatus(o.DataDir, status)
 	}
+	again := o.Again
+	if again == "" {
+		again = "neo-tax:backfill"
+	}
 	pause := func(result waitResult) error {
 		finish(true)
 		switch result {
@@ -274,7 +281,7 @@ func Run(ctx context.Context, o Options, src Source) error {
 		case waitCanceled:
 			return ctx.Err()
 		}
-		fmt.Fprintf(o.Out, "Backfilled %d sessions (%d events), then paused after waiting %s in total for Neo.Tax to accept events. Run neo-tax:backfill again later to continue where this one stopped.\n", count, events, waited)
+		fmt.Fprintf(o.Out, "Backfilled %d sessions (%d events), then paused after waiting %s in total for Neo.Tax to accept events. Run %s again later to continue where this one stopped.\n", count, events, waited, again)
 		return nil
 	}
 	// A queue already over its limit, such as the one a paused run left,
@@ -331,7 +338,7 @@ func Run(ctx context.Context, o Options, src Source) error {
 	case waitBudgetSpent:
 		// Every session is queued; hooks send the rest.
 		finish(false)
-		fmt.Fprintf(o.Out, "Backfilled %d sessions (%d events). Neo.Tax is not accepting events right now, so some are still queued; they are sent as you keep using %s.\n", count, events, o.Harness)
+		fmt.Fprintf(o.Out, "Backfilled %d sessions (%d events). Neo.Tax is not accepting events right now, so some are still queued; they are sent as you keep using %s.\n", count, events, o.HarnessName)
 	default:
 		return pause(r)
 	}
