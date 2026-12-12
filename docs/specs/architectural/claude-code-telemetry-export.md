@@ -4,8 +4,8 @@ kind: architectural
 owner:
   - Firas Abuzaid
 created: 2026-11-02
-updated: 2026-12-09
-version: 19
+updated: 2026-12-11
+version: 20
 affects:
   - deploy/claude-code/*
   - internal/fakeingest/otlp*.go
@@ -33,7 +33,7 @@ v0.1 sends Claude Code's own export directly, through managed settings, under th
 
 ### Exporter configuration
 
-- `managed-settings-exporter`(tested): The managed settings Neo.Tax ships to turn on Claude Code's export, kept in this repository as `deploy/claude-code/managed-settings.json`, set `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `OTEL_LOGS_EXPORTER=otlp`, `OTEL_METRICS_EXPORTER=otlp`, `OTEL_EXPORTER_OTLP_ENDPOINT` to the base endpoint `https://api.neo.tax/otlp`, `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`, `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`, `OTEL_METRICS_INCLUDE_REPOSITORY=true`, and `OTEL_EXPORTER_OTLP_HEADERS` carrying the ingest key as a bearer token, and set no per-signal exporter variable that would override them.
+- `managed-settings-exporter`(tested): The managed settings Neo.Tax ships to turn on Claude Code's export, kept in this repository as `deploy/claude-code/managed-settings.json`, set `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `OTEL_LOGS_EXPORTER=otlp`, `OTEL_METRICS_EXPORTER=otlp`, `OTEL_EXPORTER_OTLP_ENDPOINT` to the base endpoint `https://api.neo.tax/otlp`, `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`, `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta`, and `OTEL_METRICS_INCLUDE_REPOSITORY=true`, and set no per-signal exporter variable that would override them.
 - `exporter-minimum-version`(built): The telemetry path supports Claude Code 2.1.269 and later, the first version that sends repository attributes; an older Claude Code's telemetry-only turns have a null repo.
   - status-reason: the managed settings use nothing a 2.1.269 exporter lacks, and the endpoint stores a null repo when the repository attributes are absent (platform-new's `otlp-ingest#claude-code-repo-mapping`, tested there); the managed settings deliberately set no minimum version, as the design notes explain
 - `managed-settings-no-content`(tested): The managed settings Neo.Tax ships to turn on Claude Code's export never enable `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_ASSISTANT_RESPONSES`, `OTEL_LOG_TOOL_DETAILS`, `OTEL_LOG_TOOL_CONTENT`, or `OTEL_LOG_RAW_API_BODIES`, so Claude Code redacts content before it leaves the machine.
@@ -59,7 +59,8 @@ v0.1 sends Claude Code's own export directly, through managed settings, under th
 
 From v1.0 Claude Code's export authenticates as the device that sent it, through the agent, instead of with the organization's static ingest key. The credential's lifetime and scope on the server are `otlp-ingest#telemetry-credential-lifetime` and `#telemetry-credential-scope`.
 
-- `device-bound-telemetry`(approved): The managed settings Neo.Tax ships set `otelHeadersHelper` to the agent's `otel-headers` command and carry no ingest key, so each machine's export authenticates with a telemetry credential bound to its device.
+- `device-bound-telemetry`(built): The managed settings Neo.Tax ships set `otelHeadersHelper` to the agent's `otel-headers` command and carry no ingest key, so each machine's export authenticates with a telemetry credential bound to its device.
+  - status-reason: deploy/claude-code/managed-settings.json sets `otelHeadersHelper` to the stable path (`stable-helper-path`) and no `OTEL_EXPORTER_OTLP_HEADERS`, which TestManagedSettingsBindTelemetryToTheDevice checks; deploy/claude-code/README.md gives the Windows value for device management and keeps the ingest key for Cowork only. Not `tested`: whether Claude Code expands `$HOME` (and `%USERPROFILE%` on Windows) in the helper command has not been checked against a running Claude Code
 - `otel-headers-command`(tested): The agent's `otel-headers` command prints a JSON object whose only member is an `Authorization` header holding a bearer telemetry credential, obtained by presenting the device key to Neo.Tax on every run and cached in the plugin data directory; when Neo.Tax cannot be reached it prints the cached credential if that has not expired, and it prints nothing and exits non-zero when the device is not enrolled, needs re-enrollment, or cannot reach Neo.Tax and holds no unexpired credential.
   - status-reason: `neo-tax-agent otel-headers` in cmd/neo-tax-agent/main.go over internal/telemetry/credential.go, which posts to `{ingest_base_url}/v1/telemetry-credentials` (`session-event-wire-contract#telemetry-credential-exchange`); a 401 or 403 there marks the device as needing re-enrollment, as on `/v1/events`, and a new login deletes the cache. Tested in internal/telemetry/credential_test.go, cmd/neo-tax-agent/main_test.go, and e2e/launcher_test.go against the fake ingest server. The server half is platform-new #5743, still open; whether Claude Code expands `$HOME` in the helper command has not been checked by hand
 - `stable-helper-path`(tested): The launcher keeps a stable name for the current version's binary in the plugin data directory's `bin`, replacing it by a rename: on macOS and Linux a link, `bin/neo-tax-agent`; on Windows, where a link needs Developer Mode or admin and a running binary cannot be replaced, a shim, `bin\neo-tax-agent.cmd`, that runs the binary beside it. A binary run from that directory with no data directory given and no plugin environment uses the plugin data directory it is installed in. So a helper setting that names the stable path survives plugin updates and needs no environment of its own: `"$HOME/.claude/plugins/data/neo-tax-neo-tax-plugins/bin/neo-tax-agent" otel-headers` on macOS and Linux, and `"%USERPROFILE%\.claude\plugins\data\neo-tax-neo-tax-plugins\bin\neo-tax-agent.cmd" otel-headers` on Windows, under `CLAUDE_CONFIG_DIR` instead of `.claude` when it is set.

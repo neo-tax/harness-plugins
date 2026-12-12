@@ -93,9 +93,9 @@ Each engineer still runs `/neo-tax:login` once per machine. Nothing is sent from
 
 ### Optional: Claude Code's own telemetry
 
-Claude Code can export its own usage telemetry over OpenTelemetry. If you want Neo.Tax to receive it, [`deploy/claude-code/managed-settings.json`](deploy/claude-code/managed-settings.json) has the settings to add, with your organization's ingest key from Neo.Tax.
+Claude Code can export its own usage telemetry over OpenTelemetry. If you want Neo.Tax to receive it, [`deploy/claude-code/managed-settings.json`](deploy/claude-code/managed-settings.json) has the settings to add.
 
-This is separate from the plugin and goes straight from Claude Code to Neo.Tax. Two things to know:
+This telemetry goes straight from Claude Code to Neo.Tax, but it needs the plugin. The plugin's agent presents each machine's device key to Neo.Tax for a short-lived credential, and Claude Code sends that credential with every export. So a machine sends telemetry only once it has enrolled. Two things to know:
 - Claude Code's prompt and tool-detail logging stays off, and Neo.Tax's server discards everything except the attributes listed in [PRIVACY.md](PRIVACY.md#claude-codes-own-telemetry) before storing anything.
 - Unlike the plugin's events, this telemetry carries the email of the engineer's Claude account on every record.
 
