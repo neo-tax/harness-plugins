@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/neo-tax/harness-plugins/internal/enroll"
+	"github.com/neo-tax/harness-plugins/internal/queue"
 )
 
 // Until the device enrolls, SessionStart reminds the engineer how to enroll,
@@ -37,5 +38,14 @@ func TestEnrollmentReminder(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, enroll.DeviceFile), []byte(`{"device_id":"d","device_key":"k"}`), 0o600)
 	if out := EnrollmentReminder(dir, cmd, day.Add(72*time.Hour)); out != nil {
 		t.Fatalf("enrolled device reminded: %q", out)
+	}
+
+	// Until Neo.Tax rejects its device key: then the device must enroll
+	// again, and nothing else tells the engineer.
+	if err := queue.New(dir).MarkNeedsEnrollment(); err != nil {
+		t.Fatal(err)
+	}
+	if out := EnrollmentReminder(dir, cmd, day.Add(96*time.Hour)); out == nil {
+		t.Fatal("device whose key was rejected not reminded")
 	}
 }

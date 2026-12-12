@@ -460,11 +460,7 @@ func browserOpener() func(string) error {
 // terminal: this binary, with the data directory the harness would use and
 // the server this login was pointed at, which their shell may not set.
 func terminalCommand(harness, dataDir, server string) string {
-	self, err := os.Executable()
-	if err != nil {
-		self = "neo-tax-agent"
-	}
-	c := shellQuote(self) + " login --harness " + harness + " --data-dir " + shellQuote(dataDir)
+	c := selfCommand("login --harness " + harness + " --data-dir " + shellQuote(dataDir))
 	if server != "" && server != enroll.DefaultServer {
 		c += " --server " + shellQuote(server)
 	}

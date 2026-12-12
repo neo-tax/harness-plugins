@@ -4,7 +4,7 @@ kind: architectural
 owner:
   - Firas Abuzaid
 created: 2026-10-24
-updated: 2026-12-11
+updated: 2026-12-12
 version: 15
 affects:
   - contract/*.schema.json
@@ -15,6 +15,9 @@ affects:
   - internal/adapter/claudecode/transcript.go
   - internal/adapter/claudecode/backfill.go
   - internal/adapter/claudecode/sideusage.go
+  - internal/adapter/codex/hooks.go
+  - internal/adapter/codex/backfill.go
+
 ---
 
 # Session event wire contract

@@ -13,9 +13,9 @@ Download the agent for each platform from this repository's [releases](https://g
 | macOS, Apple silicon | `neo-tax-agent_darwin_arm64` | `/usr/local/bin/neo-tax-agent` |
 | macOS, Intel | `neo-tax-agent_darwin_amd64` | `/usr/local/bin/neo-tax-agent` |
 | Linux | `neo-tax-agent_linux_amd64` or `_arm64` | `/usr/local/bin/neo-tax-agent` |
-| Windows | `neo-tax-agent_windows_amd64.exe` | `C:\Program Files\Neo.Tax\neo-tax-agent.exe` |
+| Windows | `neo-tax-agent_windows_amd64.exe` | `C:\ProgramData\Neo.Tax\neo-tax-agent.exe` |
 
-Make it executable on macOS and Linux. Any other path works too: change the paths in the hooks to match. To update the agent, replace the file. Nothing updates it for you.
+Make it executable on macOS and Linux. Any other path works too: change the paths in the hooks to match. On Windows, keep spaces out of the path: Codex runs a hook through the engineer's shell, `cmd` or PowerShell, and no quoting of a path with spaces runs in both. To update the agent, replace the file. Nothing updates it for you.
 
 ## 2. Deploy the hooks
 
@@ -48,7 +48,7 @@ Nothing is sent from a machine until its engineer enrolls it. Each engineer runs
 On Windows, in PowerShell:
 
 ```powershell
-& "C:\Program Files\Neo.Tax\neo-tax-agent.exe" login --harness codex
+C:\ProgramData\Neo.Tax\neo-tax-agent.exe login --harness codex
 ```
 
 It opens a page in their browser to paste their enrollment token and confirm their email. Then it backfills metadata for the Codex sessions already on the machine.

@@ -170,7 +170,7 @@ func threadSource(raw json.RawMessage) any {
 	for k, v := range m {
 		var inner map[string]json.RawMessage
 		switch {
-		case json.Unmarshal(v, &str) == nil && k == "other":
+		case json.Unmarshal(v, &str) == nil && (k == "other" || k == "subagent"):
 			out[k] = scrub(v)
 		case json.Unmarshal(v, &inner) == nil:
 			out[k] = threadSource(v)

@@ -4,13 +4,15 @@ kind: architectural
 owner:
   - Firas Abuzaid
 created: 2026-10-24
-updated: 2026-11-18
+updated: 2026-12-12
 version: 11
 affects:
   - internal/adapter/claudecode/*.go
   - internal/cursor/*.go
   - plugins/claude-code/**
   - e2e/*.go
+  - internal/adapter/*.go
+
 ---
 
 # Claude Code transcript parser

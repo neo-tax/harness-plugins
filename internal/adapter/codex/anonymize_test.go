@@ -102,12 +102,13 @@ func TestAnonymizedSessionParsesTheSame(t *testing.T) {
 // @spec: codex-adapter#fixtures-anonymized
 func TestAnonymizerKeepsOnlyTheSourceKind(t *testing.T) {
 	in := `{"timestamp":"t","type":"session_meta","payload":{"id":"a","source":{"subagent":{"thread_spawn":{"parent_thread_id":"p","depth":1,"agent_nickname":"Acme bot","agent_role":"Acme reviewer"}}}}}` + "\n" +
-		`{"timestamp":"t","type":"session_meta","payload":{"id":"b","source":"exec"}}` + "\n"
+		`{"timestamp":"t","type":"session_meta","payload":{"id":"b","source":"exec"}}` + "\n" +
+		`{"timestamp":"t","type":"session_meta","payload":{"id":"c","source":{"subagent":"review"}}}` + "\n"
 	var out bytes.Buffer
 	if err := codex.NewAnonymizer().Anonymize(strings.NewReader(in), &out); err != nil {
 		t.Fatal(err)
 	}
-	if s := out.String(); strings.Contains(s, "Acme") || !strings.Contains(s, `"thread_spawn"`) || !strings.Contains(s, `"source":"exec"`) {
+	if s := out.String(); strings.Contains(s, "Acme") || !strings.Contains(s, `"thread_spawn"`) || !strings.Contains(s, `"source":"exec"`) || !strings.Contains(s, `"subagent":"review"`) {
 		t.Fatalf("%s", s)
 	}
 }

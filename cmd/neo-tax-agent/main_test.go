@@ -342,6 +342,12 @@ func TestCodexTerminalCommand(t *testing.T) {
 	if c := terminalCommand("claude-code", "/d", ""); !strings.Contains(c, " login --harness claude-code --data-dir /d") {
 		t.Fatalf("%q", c)
 	}
+	// It runs this binary the way the platform's terminal needs, like every
+	// other command the agent tells an engineer to run (PowerShell's `& "..."`
+	// on Windows).
+	if c, self := terminalCommand("codex", "/d", ""), selfCommand(""); !strings.HasPrefix(c, self) {
+		t.Fatalf("%q does not start with %q", c, self)
+	}
 }
 
 // A Codex backfill on a device that has not enrolled names the command that
