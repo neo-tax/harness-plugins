@@ -26,7 +26,7 @@ The plugin's ingest endpoint is one of Neo.Tax's two entry points into the sessi
 ## Requirements
 
 - `schema-is-source-of-truth`(tested): Every request and response body is defined by a JSON Schema document in this repository's contract directory, and no Go type or TypeScript type is authoritative over it.
-- `five-schema-documents`(tested): The contract consists of five schema documents: session event, ingest request, ingest response, enrollment, and telemetry credential.
+- `six-schema-documents`(tested): The contract consists of six schema documents: session event, ingest request, ingest response, enrollment, telemetry credential, and Gateway key.
 - `contract-version-on-every-request`(tested): Every request carries a `contract_version` string, and the server rejects a version it does not accept with a response that names the versions it does.
 - `breaking-change-is-new-version`(built): A change that would make a previously valid request invalid, or change the meaning of an existing field, is published under a new `contract_version`; additive optional fields are not.
   - status-reason: contract.Version in contract/contract.go names the published version; whether a schema change is breaking is decided in review, not by a test

@@ -3,7 +3,7 @@
 // The schemas are the source of truth; the Go types follow them.
 //
 // @spec: session-event-wire-contract#schema-is-source-of-truth
-// @spec: session-event-wire-contract#five-schema-documents
+// @spec: session-event-wire-contract#six-schema-documents
 package contract
 
 import (

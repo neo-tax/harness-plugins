@@ -95,8 +95,8 @@ func TestSchemaFieldsCoverEveryKind(t *testing.T) {
 	}
 }
 
-// @spec: session-event-wire-contract#five-schema-documents
-func TestFiveSchemaDocuments(t *testing.T) {
+// @spec: session-event-wire-contract#six-schema-documents
+func TestSixSchemaDocuments(t *testing.T) {
 	names, _ := fs.Glob(contract.Schemas(), "*.schema.json")
 	want := []string{"enrollment.schema.json", "gateway-key.schema.json", "ingest-request.schema.json", "ingest-response.schema.json", "session-event.schema.json", "telemetry-credential.schema.json"}
 	if !reflect.DeepEqual(names, want) {
