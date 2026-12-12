@@ -190,3 +190,102 @@ func TestLauncherDataDir(t *testing.T) {
 		}
 	}
 }
+
+// A Codex hook reduces its payload, hands it to a detached agent process,
+// prints nothing, and exits 0, so Codex neither waits on the read and flush
+// nor feeds any output to the model.
+// @spec: codex-adapter#hook-command-shape
+// @spec: codex-adapter#hooks-hand-off
+// @spec: codex-adapter#payload-reduced-before-handoff
+// @spec: codex-adapter#one-data-dir
+func TestCodexHookHandsOff(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	t.Setenv("NEO_TAX_DATA_DIR", "")
+	t.Setenv("CLAUDE_PLUGIN_DATA", filepath.Join(t.TempDir(), "claude"))
+	var gotDir, gotName string
+	var gotPayload []byte
+	orig := startHook
+	startHook = func(harness, dataDir, name string, payload []byte) error {
+		if harness != "codex" {
+			t.Errorf("harness %q", harness)
+		}
+		gotDir, gotName, gotPayload = dataDir, name, payload
+		return nil
+	}
+	t.Cleanup(func() { startHook = orig })
+	var stdout, stderr bytes.Buffer
+	in := `{"session_id":"s1","transcript_path":"/r.jsonl","cwd":"/w","hook_event_name":"Stop","last_assistant_message":"Acme"}`
+	code := run([]string{"hook", "--harness", "codex", "Stop"}, strings.NewReader(in), &stdout, &stderr)
+	if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Fatalf("exit %d stdout %q stderr %q", code, stdout.String(), stderr.String())
+	}
+	if want := filepath.Join(home, "plugins", "data", "neo-tax-neo-tax-plugins"); gotDir != want {
+		t.Errorf("data dir %q, want %q", gotDir, want)
+	}
+	if gotName != "Stop" || bytes.Contains(gotPayload, []byte("Acme")) || !bytes.Contains(gotPayload, []byte(`"session_id":"s1"`)) {
+		t.Errorf("handed off %s %s", gotName, gotPayload)
+	}
+
+	// Garbage, an unknown hook, and a missing name hand nothing off and
+	// still exit 0 silently.
+	gotName = ""
+	for _, args := range [][]string{{"hook", "--harness", "codex", "Stop"}, {"hook", "--harness", "codex", "PreCompact"}, {"hook", "--harness", "codex"}} {
+		stdout.Reset()
+		if code := run(args, strings.NewReader("garbage"), &stdout, &stderr); code != 0 || stdout.Len() != 0 || gotName != "" {
+			t.Fatalf("%v: exit %d stdout %q handed off %q", args, code, stdout.String(), gotName)
+		}
+	}
+}
+
+// Without --harness, NEO_TAX_HARNESS picks the adapter, so a launcher can
+// set it once for every command.
+func TestHarnessFromEnvironment(t *testing.T) {
+	t.Setenv("NEO_TAX_HARNESS", "codex")
+	t.Setenv("NEO_TAX_DATA_DIR", t.TempDir())
+	called := false
+	orig := startHook
+	startHook = func(harness, _, _ string, _ []byte) error { called = harness == "codex"; return nil }
+	t.Cleanup(func() { startHook = orig })
+	run([]string{"hook", "SessionStart"}, strings.NewReader(`{"session_id":"s1"}`), &bytes.Buffer{}, &bytes.Buffer{})
+	if !called {
+		t.Fatal("codex hook not handed off")
+	}
+}
+
+// An unknown harness is refused, not run as Claude Code.
+func TestUnknownHarnessDoesNothing(t *testing.T) {
+	t.Setenv("NEO_TAX_DATA_DIR", t.TempDir())
+	var stderr bytes.Buffer
+	if code := run([]string{"hook", "--harness", "cursor", "Stop"}, strings.NewReader(`{"session_id":"s1"}`), &bytes.Buffer{}, &stderr); code != 0 {
+		t.Fatalf("hook exit %d", code)
+	}
+	if code := run([]string{"login", "--harness", "cursor"}, strings.NewReader(""), &bytes.Buffer{}, &stderr); code != 2 {
+		t.Fatalf("login exit %d", code)
+	}
+}
+
+// login --harness codex enrolls the Codex data directory, which managed
+// hooks and the plugin share.
+// @spec: codex-adapter#one-data-dir
+func TestCodexLogin(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	t.Setenv("NEO_TAX_DATA_DIR", "")
+	started := false
+	orig := startBackfill
+	startBackfill = func(string, bool) error { started = true; return nil }
+	t.Cleanup(func() { startBackfill = orig })
+	srv := httptest.NewServer(fakeingest.New(fakeingest.Options{}))
+	defer srv.Close()
+	var out, errOut bytes.Buffer
+	if code := run([]string{"login", "--harness", "codex", "--server", srv.URL, "--token-stdin", "--email", "e@example.com"}, strings.NewReader("t\n"), &out, &errOut); code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut.String())
+	}
+	if _, err := enroll.Load(filepath.Join(home, "plugins", "data", "neo-tax-neo-tax-plugins")); err != nil {
+		t.Fatal(err)
+	}
+	if started {
+		t.Fatal("started a Claude Code backfill for a Codex device")
+	}
+}
