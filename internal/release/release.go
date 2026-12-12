@@ -3,8 +3,11 @@
 // that they agree with the tag.
 //
 // Release procedure: one commit on a release branch off main bumps every
-// plugins/*/.claude-plugin/plugin.json and pins
-// .claude-plugin/marketplace.json to the new tag, and that commit is tagged.
+// plugin manifest (plugins/claude-code/.claude-plugin/plugin.json,
+// plugins/codex/.codex-plugin/plugin.json) and pins each stable marketplace
+// (.claude-plugin/marketplace.json for Claude Code,
+// .agents/plugins/marketplace.json for Codex) to the new tag, and that
+// commit is tagged.
 // The release workflow checks, builds, publishes, and installs the release
 // from the tag; only then is main fast-forwarded to the commit. Engineers
 // read the marketplace from main, so until the fast-forward they stay on the
@@ -32,8 +35,31 @@ var semver = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)$`)
 
 const (
 	stablePath = ".claude-plugin/marketplace.json"
-	latestPath = "channels/latest/marketplace.json"
+	// codexStablePath is the marketplace Codex reads first; it lists the
+	// Codex plugin and is released with the Claude Code one.
+	codexStablePath = ".agents/plugins/marketplace.json"
+	latestPath      = "channels/latest/marketplace.json"
 )
+
+// stablePaths are the stable marketplaces root has: Claude Code's always,
+// and Codex's when it exists.
+func stablePaths(root string) []string {
+	paths := []string{stablePath}
+	if _, err := os.Stat(filepath.Join(root, codexStablePath)); err == nil {
+		paths = append(paths, codexStablePath)
+	}
+	return paths
+}
+
+// pluginManifest is the path of a plugin's manifest: Codex's when the
+// plugin has one, else Claude Code's.
+func pluginManifest(root, plugin string) string {
+	codex := filepath.Join(root, plugin, ".codex-plugin", "plugin.json")
+	if _, err := os.Stat(codex); err == nil {
+		return codex
+	}
+	return filepath.Join(root, plugin, ".claude-plugin", "plugin.json")
+}
 
 type manifest struct {
 	Name     string `json:"name"`
@@ -88,11 +114,14 @@ func Check(root, tag string) error {
 	if err != nil {
 		return err
 	}
-	stable, err := read(filepath.Join(root, stablePath))
-	if err != nil {
-		return err
+	var errs []error
+	for _, path := range stablePaths(root) {
+		stable, err := read(filepath.Join(root, path))
+		if err != nil {
+			return err
+		}
+		errs = append(errs, checkMarketplace(root, path, stable, version, tag)...)
 	}
-	errs := checkMarketplace(root, "marketplace", stable, version, tag)
 
 	latest, err := read(filepath.Join(root, latestPath))
 	switch {
@@ -132,7 +161,7 @@ func checkMarketplace(root, label string, m manifest, version, ref string) []err
 		if s.Ref != ref {
 			errs = append(errs, fmt.Errorf("%s plugin %s source ref %q, want %q", label, p.Name, s.Ref, ref))
 		}
-		pm, err := read(filepath.Join(root, s.Path, ".claude-plugin", "plugin.json"))
+		pm, err := read(pluginManifest(root, s.Path))
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s plugin %s: %w", label, p.Name, err))
 			continue
@@ -158,23 +187,25 @@ func checkMarketplace(root, label string, m manifest, version, ref string) []err
 //
 // @spec: test-and-release#release-bumps-version
 func Bump(root, kind, latest string) (string, error) {
-	stable, err := read(filepath.Join(root, stablePath))
-	if err != nil {
-		return "", err
-	}
 	var paths []string
 	current := ""
-	for _, p := range stable.Plugins {
-		path := filepath.Join(root, p.Source.Path, ".claude-plugin", "plugin.json")
-		pm, err := read(path)
+	for _, sp := range stablePaths(root) {
+		stable, err := read(filepath.Join(root, sp))
 		if err != nil {
 			return "", err
 		}
-		if current != "" && pm.Version != current {
-			return "", fmt.Errorf("plugin versions disagree (%q and %q); reconcile them first", current, pm.Version)
+		for _, p := range stable.Plugins {
+			path := pluginManifest(root, p.Source.Path)
+			pm, err := read(path)
+			if err != nil {
+				return "", err
+			}
+			if current != "" && pm.Version != current {
+				return "", fmt.Errorf("plugin versions disagree (%q and %q); reconcile them first", current, pm.Version)
+			}
+			current = pm.Version
+			paths = append(paths, path)
 		}
-		current = pm.Version
-		paths = append(paths, path)
 	}
 	if len(paths) == 0 {
 		return "", fmt.Errorf("%s lists no plugins", stablePath)
@@ -227,9 +258,9 @@ func Bump(root, kind, latest string) (string, error) {
 	return tag, Check(root, tag)
 }
 
-// Pin points the stable marketplace at tag: its version, each plugin's
+// Pin points every stable marketplace at tag: its version, each plugin's
 // version, and each plugin source's ref. It edits only those values, keeping
-// the file's layout, and refuses a tag older than the one already pinned.
+// each file's layout, and refuses a tag older than one already pinned.
 //
 // @spec: test-and-release#marketplace-source-is-this-repo
 func Pin(root, tag string) error {
@@ -237,16 +268,27 @@ func Pin(root, tag string) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(root, stablePath)
-	current, err := read(path)
-	if err != nil {
-		return err
-	}
-	for _, p := range current.Plugins {
-		if p.Source.Ref != "" && semver.MatchString(p.Source.Ref) && older(tag, p.Source.Ref) {
-			return fmt.Errorf("%s is older than the pinned %s; refusing to move the marketplace back", tag, p.Source.Ref)
+	paths := stablePaths(root)
+	for _, sp := range paths {
+		current, err := read(filepath.Join(root, sp))
+		if err != nil {
+			return err
+		}
+		for _, p := range current.Plugins {
+			if p.Source.Ref != "" && semver.MatchString(p.Source.Ref) && older(tag, p.Source.Ref) {
+				return fmt.Errorf("%s is older than the pinned %s; refusing to move the marketplace back", tag, p.Source.Ref)
+			}
 		}
 	}
+	for _, sp := range paths {
+		if err := pin(filepath.Join(root, sp), version, tag); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func pin(path, version, tag string) error {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return err

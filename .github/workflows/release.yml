@@ -40,7 +40,7 @@ jobs:
             exit 1
           fi
           other=$(git diff --name-only "$GITHUB_SHA^" "$GITHUB_SHA" |
-            grep -v -x -E 'plugins/[^/]+/\.claude-plugin/plugin\.json|\.claude-plugin/marketplace\.json|channels/latest/marketplace\.json' || true)
+            grep -v -x -E 'plugins/[^/]+/\.(claude|codex)-plugin/plugin\.json|\.claude-plugin/marketplace\.json|\.agents/plugins/marketplace\.json|channels/latest/marketplace\.json' || true)
           if [ -n "$other" ]; then
             echo "::error::$GITHUB_REF_NAME changes more than the plugin manifests: $other"
             exit 1
