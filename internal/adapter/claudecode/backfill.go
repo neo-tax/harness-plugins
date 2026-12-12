@@ -53,7 +53,7 @@ func Backfill(ctx context.Context, o BackfillOptions) error {
 		o.ConfigDir = ConfigDir()
 	}
 	return backfill.Run(ctx, backfill.Options{
-		DataDir: o.DataDir, Harness: "Claude Code", Now: o.Now, HTTP: o.HTTP, Out: o.Out,
+		DataDir: o.DataDir, HarnessName: "Claude Code", Now: o.Now, HTTP: o.HTTP, Out: o.Out,
 		QueueLimit: o.QueueLimit, WaitBudget: o.WaitBudget, Sleep: o.Sleep, Restart: o.Restart,
 	}, &sessionsOnDisk{o: o})
 }

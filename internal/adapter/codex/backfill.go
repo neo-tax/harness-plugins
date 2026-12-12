@@ -30,6 +30,8 @@ type BackfillOptions struct {
 	WaitBudget time.Duration
 	Sleep      func(ctx context.Context, d time.Duration) error
 	Restart    bool
+	// Again is how the engineer runs the backfill again, for messages.
+	Again string
 }
 
 // Home is Codex's home directory: $CODEX_HOME, or ~/.codex.
@@ -56,7 +58,7 @@ func Backfill(ctx context.Context, o BackfillOptions) error {
 		o.Home = Home()
 	}
 	return backfill.Run(ctx, backfill.Options{
-		DataDir: o.DataDir, Harness: "Codex", Now: o.Now, HTTP: o.HTTP, Out: o.Out,
+		DataDir: o.DataDir, HarnessName: "Codex", Again: o.Again, Now: o.Now, HTTP: o.HTTP, Out: o.Out,
 		QueueLimit: o.QueueLimit, WaitBudget: o.WaitBudget, Sleep: o.Sleep, Restart: o.Restart,
 	}, &rolloutsOnDisk{o: o})
 }
