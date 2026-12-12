@@ -231,4 +231,12 @@ func TestCodexHookReturnsWhileIngestStalls(t *testing.T) {
 	if !q.SessionIDs()[w.session] {
 		t.Fatalf("the session's turns are not queued after the stalled flush: %v", q.SessionIDs())
 	}
+	// Clear the backoff; the next hook's flush sends every queued turn.
+	if err := q.Enrolled(); err != nil {
+		t.Fatal(err)
+	}
+	w.hook("Stop", map[string]any{"turn_id": "turn-2"})
+	if k := kinds(w.waitFor(5)); k != "opened,turn,turn,turn,turn" {
+		t.Fatalf("recorded %s", k)
+	}
 }
