@@ -87,3 +87,60 @@ func TestManagedSettingsBindTelemetryToTheDevice(t *testing.T) {
 		t.Errorf("OTEL_EXPORTER_OTLP_HEADERS is set to %q; the helper supplies the headers", v)
 	}
 }
+
+// loadGatewaySettings reads the managed settings for an organization whose
+// Managed gateway is on.
+func loadGatewaySettings(t *testing.T) map[string]any {
+	t.Helper()
+	b, err := os.ReadFile("managed-settings.gateway.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s map[string]any
+	if err := json.Unmarshal(b, &s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// A machine takes one managed settings file, so the gateway's carries every
+// telemetry setting as well, and points Claude Code at OpenRouter with the
+// device's Gateway key from the agent at the launcher's stable path.
+// @spec: managed-gateway-key#managed-settings-gateway
+// @spec: managed-gateway-key#stable-helper-path-for-gateway-key
+func TestGatewaySettingsAddTheGatewayToTheTelemetrySettings(t *testing.T) {
+	gw := loadGatewaySettings(t)
+	b, err := os.ReadFile("managed-settings.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var base map[string]any
+	if err := json.Unmarshal(b, &base); err != nil {
+		t.Fatal(err)
+	}
+	gwEnv, _ := gw["env"].(map[string]any)
+	for k, v := range base {
+		if k == "env" {
+			continue
+		}
+		if gw[k] != v {
+			t.Errorf("%s = %v, want %v as managed-settings.json sets it", k, gw[k], v)
+		}
+	}
+	for k, v := range base["env"].(map[string]any) {
+		if gwEnv[k] != v {
+			t.Errorf("env %s = %v, want %v as managed-settings.json sets it", k, gwEnv[k], v)
+		}
+	}
+
+	const helper = `"$HOME/.claude/plugins/data/neo-tax-neo-tax-plugins/bin/neo-tax-agent" gateway-key`
+	if gw["apiKeyHelper"] != helper {
+		t.Errorf("apiKeyHelper = %v, want %q", gw["apiKeyHelper"], helper)
+	}
+	if gwEnv["ANTHROPIC_BASE_URL"] != "https://openrouter.ai/api" {
+		t.Errorf("ANTHROPIC_BASE_URL = %v, want OpenRouter's Anthropic-compatible base URL", gwEnv["ANTHROPIC_BASE_URL"])
+	}
+	if len(gw) != len(base)+1 || len(gwEnv) != len(base["env"].(map[string]any))+1 {
+		t.Error("the gateway settings add only apiKeyHelper and ANTHROPIC_BASE_URL to managed-settings.json")
+	}
+}

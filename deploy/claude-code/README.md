@@ -39,6 +39,15 @@ Deploy the plugin alone, or the plugin and telemetry together: telemetry authent
 
 Managed settings are strict JSON, so they can't carry comments. If your organization already has managed settings, merge these keys into them rather than replacing them.
 
+### With a Managed gateway
+
+If Neo.Tax runs a Managed gateway for your organization, deploy [`managed-settings.gateway.json`](managed-settings.gateway.json) instead: it is everything above plus two settings that send Claude Code's model calls through the gateway.
+
+- **`apiKeyHelper`** runs the plugin's agent, which hands Claude Code this machine's Gateway key. Each machine fetches its own key from Neo.Tax with its device key and keeps it on the machine, so there's no key to paste or rotate. A machine gets no key until the engineer has run `/neo-tax:login`, and loses it if you revoke its device in Neo.Tax.
+- **`ANTHROPIC_BASE_URL`** points Claude Code at OpenRouter's Anthropic-compatible endpoint, `https://openrouter.ai/api`.
+- **Deliver it through device management (Option 2), not the admin console.** Claude Code skips server-managed settings once `ANTHROPIC_BASE_URL` points at a gateway or an `apiKeyHelper` is set.
+- **On Windows**, use `"apiKeyHelper": "\"%USERPROFILE%\\.claude\\plugins\\data\\neo-tax-neo-tax-plugins\\bin\\neo-tax-agent.cmd\" gateway-key"`, for the same reason as `otelHeadersHelper` above.
+
 ## Where to put it
 
 ### Option 1: the Claude admin console (Team and Enterprise)

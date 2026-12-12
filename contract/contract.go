@@ -36,6 +36,8 @@ const (
 	// TelemetryCredentialSchema is the device key's exchange for a
 	// telemetry credential.
 	TelemetryCredentialSchema = "telemetry-credential.schema.json"
+	// GatewayKeySchema is the device key's exchange for a Gateway key.
+	GatewayKeySchema = "gateway-key.schema.json"
 )
 
 //go:embed *.schema.json
@@ -87,6 +89,8 @@ func schemas() (map[string]*jsonschema.Schema, error) {
 			"enrollment_response":           EnrollmentSchema + "#/$defs/response",
 			"telemetry_credential_request":  TelemetryCredentialSchema + "#/$defs/request",
 			"telemetry_credential_response": TelemetryCredentialSchema + "#/$defs/response",
+			"gateway_key_request":           GatewayKeySchema + "#/$defs/request",
+			"gateway_key_response":          GatewayKeySchema + "#/$defs/response",
 		}
 		for key, ref := range refs {
 			s, err := c.Compile(baseURL + ref)
@@ -142,6 +146,12 @@ func ValidateTelemetryCredentialRequest(raw []byte) error {
 func ValidateTelemetryCredentialResponse(raw []byte) error {
 	return validate("telemetry_credential_response", raw)
 }
+
+// ValidateGatewayKeyRequest validates a Gateway key request.
+func ValidateGatewayKeyRequest(raw []byte) error { return validate("gateway_key_request", raw) }
+
+// ValidateGatewayKeyResponse validates a successful Gateway key response.
+func ValidateGatewayKeyResponse(raw []byte) error { return validate("gateway_key_response", raw) }
 
 // ErrorClass describes a validation error by the keywords that failed and the
 // locations they failed at, for example "pattern at /head_sha". It never

@@ -253,6 +253,18 @@ func TestOtelHeadersThroughStableLink(t *testing.T) {
 	if !strings.HasPrefix(string(out), `{"Authorization":"Bearer ntc_`) {
 		t.Fatalf("stdout %q", out)
 	}
+
+	// apiKeyHelper runs gateway-key through the same stable link.
+	// @spec: managed-gateway-key#stable-helper-path-for-gateway-key
+	keyHelper := exec.Command(filepath.Join(bin, "neo-tax-agent"), "gateway-key")
+	keyHelper.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}
+	key, err := keyHelper.Output()
+	if err != nil {
+		t.Fatalf("gateway-key: %v", err)
+	}
+	if !strings.HasPrefix(string(key), "sk-or-v1-fake-") {
+		t.Fatalf("stdout %q", key)
+	}
 }
 
 // Under Git Bash on Windows the launcher downloads the .exe and keeps a

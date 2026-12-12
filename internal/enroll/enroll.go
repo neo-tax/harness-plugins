@@ -33,6 +33,10 @@ const DeviceFile = "device.json"
 // credential issued to a previous device is never sent again.
 const TelemetryCredentialFile = "telemetry-credential.json"
 
+// GatewayKeyFile caches the device's Gateway key and the base URL it was
+// issued with.
+const GatewayKeyFile = "gateway-key.json"
+
 // DefaultServer is the base URL of Neo.Tax's enrollment endpoint, under which the agent posts
 // /v1/enroll. The response names the ingest base URL, so only enrollment depends on it.
 const DefaultServer = "https://api.neo.tax/harness"
@@ -237,6 +241,10 @@ func exchange(ctx context.Context, o Options, token, email string) error {
 	}
 	// @spec: claude-code-telemetry-export#otel-headers-command
 	if err := os.Remove(filepath.Join(o.DataDir, TelemetryCredentialFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	// @spec: managed-gateway-key#key-cached-privately
+	if err := os.Remove(filepath.Join(o.DataDir, GatewayKeyFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	// @spec: device-enrollment#rejected-key-stops-flushing
