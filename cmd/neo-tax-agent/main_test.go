@@ -289,4 +289,10 @@ func TestCodexLogin(t *testing.T) {
 	if started != "codex" {
 		t.Fatalf("started a %q backfill", started)
 	}
+	// The form or prompt says beforehand what the backfill sends, for
+	// Codex: rollouts record no pull requests, so the notice names none.
+	said := backfillNotice("codex")
+	if !strings.Contains(said, "every Codex session already on this machine") || strings.Contains(said, "pull requests") || !strings.Contains(said, "never sent") {
+		t.Fatalf("notice %q", said)
+	}
 }
