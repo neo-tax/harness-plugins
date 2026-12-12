@@ -29,7 +29,7 @@ Governs what this repository ships for Neo.Tax's second entry point into the ses
 
 ## Requirements (v0.1)
 
-v0.1 sends Claude Code's own export directly, through managed settings, under the organization's ingest key.
+v0.1 sends Claude Code's own export directly, configured through managed settings. How the export authenticates is the v1.0 requirements' `device-bound-telemetry`; Cowork, whose settings take fixed headers only, keeps the organization's ingest key.
 
 ### Exporter configuration
 
