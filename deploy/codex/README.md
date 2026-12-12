@@ -17,12 +17,13 @@ Download the agent for each platform from this repository's [releases](https://g
 
 Make it executable on macOS and Linux. Any other path works too: change the paths in the hooks to match. On Windows, keep spaces out of the path: Codex runs a hook through the engineer's shell, `cmd` or PowerShell, and no quoting of a path with spaces runs in both.
 
-On Windows, lock the folder down before you copy the agent in, and again on every update. Unlike `Program Files`, a new folder under `ProgramData` lets any user add files to it, so an engineer could otherwise replace the agent that every user's hooks run. This block, run as an administrator, stops at the first failure. It refuses a folder that an administrator doesn't own, since its owner could have granted themselves access that resetting the permissions does not remove: inspect such a folder and delete it by hand. It uses well-known SIDs (SYSTEM, Administrators, Users) so it works in every Windows language:
+On Windows, lock the folder down before you copy the agent in, and again on every update. Unlike `Program Files`, a new folder under `ProgramData` lets any user add files to it, so an engineer could otherwise replace the agent that every user's hooks run. This block, run as an administrator, stops at the first failure. It refuses a link, and a folder that an administrator doesn't own, since its owner could have granted themselves access that resetting the permissions does not remove: inspect such a folder and delete it by hand. It uses well-known SIDs (SYSTEM, Administrators, Users) so it works in every Windows language:
 
 ```powershell
 $ErrorActionPreference = 'Stop'
 $dir = 'C:\ProgramData\Neo.Tax'
 if (Test-Path -LiteralPath $dir) {
+  if ((Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$dir is a link: inspect it and delete it by hand" }
   $owner = (Get-Acl -LiteralPath $dir).GetOwner([Security.Principal.SecurityIdentifier]).Value
   if ($owner -notin 'S-1-5-32-544', 'S-1-5-18') { throw "$dir is owned by $owner, not an administrator: inspect it and delete it by hand" }
 } else {
@@ -30,7 +31,7 @@ if (Test-Path -LiteralPath $dir) {
 }
 icacls $dir /setowner '*S-1-5-32-544' /T /L
 if ($LASTEXITCODE) { throw 'icacls /setowner failed' }
-icacls $dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX'
+icacls $dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' /L
 if ($LASTEXITCODE) { throw 'icacls /grant failed' }
 if (Get-ChildItem -LiteralPath $dir -Force) {
   icacls "$dir\*" /reset /T /L
