@@ -2,11 +2,10 @@ name: CI
 
 on:
   push:
-    # A release pull request is opened with the workflow token, which starts
-    # no workflow, so its required checks come from the admin's push of the
-    # release branch.
+    # Not release/**: the release pull request's own run, which waits for a
+    # maintainer to approve it, is the one CI run on a release commit.
     # @spec: test-and-release#release-pull-request-by-workflow
-    branches: [main, 'release/**']
+    branches: [main]
   pull_request:
 
 # @spec: test-and-release#workflow-token-least-privilege
