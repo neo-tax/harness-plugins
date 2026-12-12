@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -69,7 +70,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "login":
 		return login(args[1:], stdin, stdout, stderr)
 	case "hook":
-		return hook(args[1:], stdin)
+		return hook(args[1:], stdin, stdout)
 	case "backfill":
 		return backfillCommand(args[1:], stdout, stderr)
 	case "sessions":
@@ -190,9 +191,9 @@ func harnessFlag(fs *flag.FlagSet) *string {
 }
 
 // hook handles one harness hook. It always exits 0, since a hook must never
-// fail the engineer's session, and never writes to standard output, which
-// Codex would read as hook output.
-func hook(args []string, stdin io.Reader) int {
+// fail the engineer's session. The only thing it writes to standard output,
+// which Codex reads as hook output, is the enrollment reminder.
+func hook(args []string, stdin io.Reader, stdout io.Writer) int {
 	fs := flag.NewFlagSet("hook", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	harness := harnessFlag(fs)
@@ -221,6 +222,10 @@ func hook(args []string, stdin io.Reader) int {
 		}
 		if err := startHook(codex.Harness, d, name, reduced); err != nil {
 			agent.Logf(d, "hook=%s harness=codex could not start the agent", name)
+		}
+		if name == "SessionStart" {
+			// @spec: codex-adapter#enrollment-without-plugin
+			stdout.Write(codex.EnrollmentReminder(d, loginCommand(codex.Harness), time.Now()))
 		}
 		return 0
 	case claudecode.Harness:
@@ -440,6 +445,21 @@ func terminalCommand(dataDir, server string) string {
 		c += " --server " + shellQuote(server)
 	}
 	return c
+}
+
+// loginCommand is the command that enrolls this device for harness, as an
+// engineer would type it in a terminal: this binary, wherever an admin or
+// the plugin put it. On Windows it is written for PowerShell, the default
+// terminal there.
+func loginCommand(harness string) string {
+	self, err := os.Executable()
+	if err != nil {
+		self = "neo-tax-agent"
+	}
+	if runtime.GOOS == "windows" {
+		return `& "` + self + `" login --harness ` + harness
+	}
+	return shellQuote(self) + " login --harness " + harness
 }
 
 func shellQuote(s string) string {
