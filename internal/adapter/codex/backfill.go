@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/neo-tax/harness-plugins/contract"
+	"github.com/neo-tax/harness-plugins/internal/adapter"
 	"github.com/neo-tax/harness-plugins/internal/agent"
 	"github.com/neo-tax/harness-plugins/internal/backfill"
 	"github.com/neo-tax/harness-plugins/internal/cursor"
@@ -122,7 +123,7 @@ func (r *rolloutsOnDisk) Queue(a *agent.Agent, s backfill.Session, deviceID stri
 		return 0, nil, nil
 	}
 	git := gitident.Identity{Repo: gitident.ParseRemoteURL(m.Git.RepositoryURL), Branch: nonEmpty(m.Git.Branch), HeadSHA: nonEmpty(m.Git.CommitHash)}
-	ctx := Context{DeviceID: deviceID, AgentVersion: r.o.AgentVersion, SessionID: m.ID, Now: r.o.Now(), Git: git}
+	ctx := Context{adapter.Context{DeviceID: deviceID, AgentVersion: r.o.AgentVersion, SessionID: m.ID, Now: r.o.Now(), Git: git}}
 	res, moves, err := tailWith(ctx, s.Path, nil, r.subagents[m.ID])
 	if err != nil {
 		agent.Logf(r.o.DataDir, "backfill rollout read failed: %s", agent.ErrClass(err))

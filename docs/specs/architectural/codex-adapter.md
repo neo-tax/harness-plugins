@@ -8,6 +8,7 @@ updated: 2026-12-12
 version: 2
 affects:
   - CONTEXT.md
+  - internal/adapter/*.go
   - internal/adapter/codex/*.go
   - internal/adapter/codex/testdata/fixtures/**
   - internal/cursor/cursor.go

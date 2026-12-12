@@ -291,7 +291,8 @@ func TestCodexLogin(t *testing.T) {
 	}
 	// The form or prompt says beforehand what the backfill sends, for
 	// Codex: rollouts record no pull requests, so the notice names none.
-	said := backfillNotice("codex")
+	h, _ := lookupHarness("codex")
+	said := backfillNotice(h)
 	if !strings.Contains(said, "every Codex session already on this machine") || strings.Contains(said, "pull requests") || !strings.Contains(said, "never sent") {
 		t.Fatalf("notice %q", said)
 	}

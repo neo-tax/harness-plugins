@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/neo-tax/harness-plugins/contract"
+	"github.com/neo-tax/harness-plugins/internal/adapter"
 	"github.com/neo-tax/harness-plugins/internal/agent"
 	"github.com/neo-tax/harness-plugins/internal/cursor"
 	"github.com/neo-tax/harness-plugins/internal/enroll"
@@ -45,12 +46,20 @@ const maxPayload = 16 << 20
 //
 // @spec: codex-adapter#payload-reduced-before-handoff
 func ReducePayload(r io.Reader) ([]byte, bool) {
-	var p hookPayload
-	if err := json.NewDecoder(io.LimitReader(r, maxPayload)).Decode(&p); err != nil || p.SessionID == "" {
+	p, ok := readPayload(r)
+	if !ok {
 		return nil, false
 	}
 	b, err := json.Marshal(p)
 	return b, err == nil
+}
+
+// readPayload decodes the fields of a hook payload the adapter reads; a
+// payload without a session id is unreadable.
+func readPayload(r io.Reader) (hookPayload, bool) {
+	var p hookPayload
+	err := json.NewDecoder(io.LimitReader(r, maxPayload)).Decode(&p)
+	return p, err == nil && p.SessionID != ""
 }
 
 // IsHook reports whether name is one of the hooks the adapter handles.
@@ -102,8 +111,8 @@ func RunHook(ctx context.Context, name string, stdin io.Reader, o HookOptions) (
 	if !IsHook(name) {
 		return nil
 	}
-	var p hookPayload
-	if err := json.NewDecoder(io.LimitReader(stdin, maxPayload)).Decode(&p); err != nil || p.SessionID == "" {
+	p, ok := readPayload(stdin)
+	if !ok {
 		agent.Logf(o.DataDir, "hook=%s harness=codex unreadable payload", name)
 		return nil
 	}
@@ -127,7 +136,7 @@ func RunHook(ctx context.Context, name string, stdin io.Reader, o HookOptions) (
 func emit(a *agent.Agent, name string, p hookPayload, o HookOptions) error {
 	dev, _ := enroll.Load(o.DataDir) // events queue before enrollment; device_id is stamped at send
 	git := gitident.Identify(p.Cwd)
-	ctx := Context{DeviceID: dev.DeviceID, AgentVersion: o.AgentVersion, SessionID: p.SessionID, Now: o.Now(), Git: git}
+	ctx := Context{adapter.Context{DeviceID: dev.DeviceID, AgentVersion: o.AgentVersion, SessionID: p.SessionID, Now: o.Now(), Git: git}}
 
 	// The cursor lock serializes rollout reads and the dropped count. When
 	// another hook holds it too long, opened and closed are still emitted,

@@ -4,9 +4,6 @@ package codex
 
 import (
 	"bufio"
-	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -20,8 +17,8 @@ import (
 	"github.com/klauspost/compress/zstd"
 
 	"github.com/neo-tax/harness-plugins/contract"
+	"github.com/neo-tax/harness-plugins/internal/adapter"
 	"github.com/neo-tax/harness-plugins/internal/cursor"
-	"github.com/neo-tax/harness-plugins/internal/gitident"
 )
 
 // Harness is the harness name carried on every event from this adapter.
@@ -29,24 +26,13 @@ const Harness = "codex"
 
 // Context is what a hook knows besides the rollout.
 type Context struct {
-	DeviceID     string
-	AgentVersion string
-	SessionID    string
-	Now          time.Time
-	// Git is the working directory's identity at hook time, which every
-	// turn carries, since a rollout records git state only at its start.
-	Git gitident.Identity
+	// Git is what every turn carries, since a rollout records git state
+	// only at its start.
+	adapter.Context
 }
 
 func (c Context) envelope(version string) contract.Envelope {
-	var v *string
-	if version != "" {
-		v = &version
-	}
-	return contract.Envelope{
-		ContractVersion: contract.Version, DeviceID: c.DeviceID, Harness: Harness, HarnessVersion: v,
-		AgentVersion: c.AgentVersion, SessionID: c.SessionID, SentAt: c.Now.UTC(),
-	}
+	return c.Envelope(Harness, version)
 }
 
 // line is a rollout line's envelope; payload is decoded by type.
@@ -174,8 +160,8 @@ func readTail(ctx Context, path string, c cursor.Cursor, subagentID *string) (ta
 	}
 	defer f.Close()
 	r := bufio.NewReaderSize(f, 256<<10)
-	first, _ := r.Peek(4 << 10)
-	head := firstLineID(first)
+	first, _ := r.Peek(adapter.HeadSize)
+	head := adapter.FirstLineID(first)
 	// A rollout shorter than the cursor, or whose first line changed, was
 	// rewritten (Codex migrates old rollouts to a new layout); read it
 	// again from the start and let the server's idempotency key discard
@@ -280,18 +266,6 @@ func threadFromName(path string) string {
 		return m[1]
 	}
 	return ""
-}
-
-// firstLineID is a short hash of a file's first line, or of its first 4 KB when
-// the line is longer, or "" when the file has neither.
-func firstLineID(b []byte) string {
-	if i := bytes.IndexByte(b, '\n'); i >= 0 {
-		b = b[:i+1]
-	} else if len(b) < 4<<10 {
-		return ""
-	}
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:8])
 }
 
 // turn builds a session.turn from a token_usage_record.
