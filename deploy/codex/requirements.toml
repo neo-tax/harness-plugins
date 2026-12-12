@@ -1,0 +1,33 @@
+# The [hooks] and [features] tables to add to Codex's requirements.toml:
+# /etc/codex/requirements.toml on macOS and Linux,
+# %ProgramData%\OpenAI\Codex\requirements.toml on Windows, or base64 in the
+# macOS MDM domain com.openai.codex, key requirements_toml_base64.
+# deploy/codex/README.md explains each choice. Change the two agent paths if
+# you install the agent elsewhere.
+
+# Keeps engineers from turning hooks off.
+[features]
+hooks = true
+
+[hooks]
+
+[[hooks.SessionStart]]
+[[hooks.SessionStart.hooks]]
+type = "command"
+command = '/usr/local/bin/neo-tax-agent hook --harness codex SessionStart'
+commandWindows = '"C:\Program Files\Neo.Tax\neo-tax-agent.exe" hook --harness codex SessionStart'
+timeout = 10
+
+[[hooks.Stop]]
+[[hooks.Stop.hooks]]
+type = "command"
+command = '/usr/local/bin/neo-tax-agent hook --harness codex Stop'
+commandWindows = '"C:\Program Files\Neo.Tax\neo-tax-agent.exe" hook --harness codex Stop'
+timeout = 10
+
+[[hooks.SessionEnd]]
+[[hooks.SessionEnd.hooks]]
+type = "command"
+command = '/usr/local/bin/neo-tax-agent hook --harness codex SessionEnd'
+commandWindows = '"C:\Program Files\Neo.Tax\neo-tax-agent.exe" hook --harness codex SessionEnd'
+timeout = 3

@@ -296,3 +296,37 @@ func TestCodexLogin(t *testing.T) {
 		t.Fatalf("notice %q", said)
 	}
 }
+
+// On a device that has not enrolled, the Codex SessionStart hook prints the
+// enrollment reminder, naming this binary's login command, and still hands
+// off; other hooks print nothing.
+// @spec: codex-adapter#enrollment-without-plugin
+func TestCodexSessionStartRemindsToEnroll(t *testing.T) {
+	t.Setenv("CODEX_HOME", t.TempDir())
+	t.Setenv("NEO_TAX_DATA_DIR", "")
+	var handedOff []string
+	orig := startHook
+	startHook = func(_, _, name string, _ []byte) error { handedOff = append(handedOff, name); return nil }
+	t.Cleanup(func() { startHook = orig })
+	in := `{"session_id":"s1","transcript_path":"/r.jsonl","cwd":"/w","hook_event_name":"SessionStart","source":"startup"}`
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"hook", "--harness", "codex", "Stop"}, strings.NewReader(in), &stdout, &stderr); code != 0 || stdout.Len() != 0 {
+		t.Fatalf("Stop: exit %d stdout %q", code, stdout.String())
+	}
+	if code := run([]string{"hook", "--harness", "codex", "SessionStart"}, strings.NewReader(in), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	var out struct{ SystemMessage string }
+	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil || !strings.Contains(out.SystemMessage, " login --harness codex") {
+		t.Fatalf("stdout %q: %v", stdout.String(), err)
+	}
+	if strings.Join(handedOff, ",") != "Stop,SessionStart" {
+		t.Fatalf("handed off %v", handedOff)
+	}
+	stdout.Reset()
+	run([]string{"hook", "--harness", "codex", "SessionStart"}, strings.NewReader(in), &stdout, &stderr)
+	if stdout.Len() != 0 {
+		t.Fatalf("reminded twice: %q", stdout.String())
+	}
+}

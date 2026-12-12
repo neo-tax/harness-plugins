@@ -15,6 +15,7 @@ affects:
   - cmd/neo-tax-agent/main.go
   - e2e/codex_test.go
   - e2e/codex_plugin_test.go
+  - deploy/codex/**
   - plugins/codex/**
   - plugins/claude-code/bin/neo-tax-agent
   - .agents/plugins/marketplace.json
@@ -72,8 +73,8 @@ Researched against Codex 0.177.3's source (`openai/codex` at `rust-v0.177.3`) an
 - `codex-plugin`(tested): `plugins/codex` is a Codex plugin named `neo-tax`: a `.codex-plugin/plugin.json` manifest, `hooks/hooks.json`, the `login` and `backfill` skills, and the same launcher as the Claude Code plugin.
 - `launcher-detects-harness`(tested): The launcher reads its version from whichever manifest its plugin has, and in a plugin with a `.codex-plugin` manifest it runs the agent for Codex. It says so by setting `NEO_TAX_HARNESS`, which the agent reads when no `--harness` is given (the Claude Code plugin's hooks pass none), and always sets it from the manifest, never keeping one inherited from a parent process.
 - `codex-marketplace`(tested): `.agents/plugins/marketplace.json` names the marketplace `neo-tax-plugins` and lists `neo-tax` with a `git-subdir` source of this repository's `plugins/codex` at the release tag. Codex reads it before `.claude-plugin/marketplace.json`, which keeps listing the Claude Code plugin.
-- `managed-hooks-files`(approved): `deploy/codex` holds the `requirements.toml` hooks block and the `/etc/codex/hooks.json` an admin deploys, which run the agent at an absolute path with the same hooks and arguments as the plugin.
-- `enrollment-without-plugin`(approved): An engineer whose hooks an admin deployed enrolls by running `neo-tax-agent login --harness codex`. Until the device is enrolled, `SessionStart` shows the engineer a message naming that command, at most once a day.
+- `managed-hooks-files`(tested): `deploy/codex` holds the `requirements.toml` hooks block and the `/etc/codex/hooks.json` an admin deploys, which run the agent at an absolute path with the same hooks and arguments as the plugin.
+- `enrollment-without-plugin`(tested): An engineer whose hooks an admin deployed enrolls by running `neo-tax-agent login --harness codex`. Until the device is enrolled, `SessionStart` shows the engineer a message naming that command, at most once a day.
 
 ## Design Notes
 
