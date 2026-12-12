@@ -37,11 +37,11 @@ var (
 	ErrUnavailable = errors.New("Neo.Tax could not issue a Gateway key")
 )
 
-// supersededPolls is how many times, a supersededPoll apart, a request
-// answered 409 looks for the key the overlapping request caches.
 // lockFile serializes gateway-key runs on one device.
 const lockFile = "gateway-key.lock"
 
+// supersededPolls is how many times, a supersededPoll apart, a request
+// answered 409 looks for the key the overlapping request caches.
 const (
 	supersededPolls = 10
 	supersededPoll  = 300 * time.Millisecond
@@ -119,6 +119,8 @@ func Key(ctx context.Context, o Options) (string, error) {
 	case http.StatusTooManyRequests:
 		return "", ErrRateLimited
 	case http.StatusConflict:
+		// The run that was issued the newer key needs the lock to cache it.
+		lock.Unlock()
 		return awaitNewerKey(ctx, o, stale.GatewayKey)
 	default:
 		return "", fmt.Errorf("%w: %s", ErrUnavailable, errorClass(err))

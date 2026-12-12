@@ -241,19 +241,24 @@ func TestSupersededRequestUsesTheNewerCachedKey(t *testing.T) {
 	f.enroll()
 	f.fault(fakeingest.FaultConflict)
 	waits := 0
+	var newer string
+	var err error
 	key, err := gateway.Key(context.Background(), gateway.Options{DataDir: f.dir, Wait: func(context.Context, time.Duration) error {
 		waits++
 		if waits == 2 {
-			// The overlapping request finishes and caches its key.
-			f.writeCache("sk-or-v1-newer", f.srv.URL)
+			// The overlapping run, which Neo.Tax issued the newer key, takes
+			// the lock and caches it.
+			if newer, err = f.key(); err != nil {
+				t.Error(err)
+			}
 		}
 		return nil
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if key != "sk-or-v1-newer" {
-		t.Fatalf("got %q, want the newer request's key", key)
+	if newer == "" || key != newer {
+		t.Fatalf("got %q, want the newer run's key %q", key, newer)
 	}
 }
 
