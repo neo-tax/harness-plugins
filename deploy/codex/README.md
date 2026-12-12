@@ -59,6 +59,7 @@ hooks = true
 Either way:
 - **Don't also install the `neo-tax` Codex plugin** on these machines. Its hooks would run alongside yours.
 - **`allow_managed_hooks_only = true` is fine.** It turns off plugin and user hooks, not the ones you deploy.
+- **Make sure nothing turns hooks off.** If a `requirements.toml` you already deploy sets `hooks = false` under `[features]`, Codex runs none of these hooks and nothing is reported. Remove that line, or set it to `true` as shown above.
 - **The hooks never block Codex.** Each one hands its work to a background process and returns at once, printing nothing, except the enrollment reminder below.
 
 ## 3. Engineers enroll

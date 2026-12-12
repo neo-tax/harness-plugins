@@ -82,6 +82,8 @@ codex plugin add neo-tax@neo-tax-plugins
 
 Then start Codex, open `/hooks`, and trust the plugin's three hooks: Codex runs a plugin's hooks only once you have reviewed them, and asks again whenever the plugin updates. Finally, ask Codex to log in to Neo.Tax, which runs the plugin's `login` skill.
 
+One install covers both the Codex CLI and the Codex desktop app, since both read `~/.codex`. If your organization limits which plugin marketplaces Codex may install from, ask your admin to allow `neo-tax-plugins`, or to deploy the managed hooks instead.
+
 The Codex plugin runs on macOS and Linux. On Windows, use the managed hooks your admin deploys instead (see below).
 
 ### Across your organization, in Codex
