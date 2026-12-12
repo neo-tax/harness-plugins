@@ -34,6 +34,16 @@ type Cursor struct {
 	// pull request the session has already reported a link to, so a link
 	// is sent once per session however often the transcript repeats it.
 	PRLinks []string `json:"pr_links,omitempty"`
+	// Thread, Model, and ServiceTier carry what a Codex rollout recorded
+	// before the cursor and its later turns need: the rollout's own thread
+	// id, and the model and service tier last set.
+	//
+	// @spec: codex-adapter#copied-records-skipped
+	// @spec: codex-adapter#model-per-turn
+	// @spec: codex-adapter#service-tier-from-settings
+	Thread      string `json:"thread,omitempty"`
+	Model       string `json:"model,omitempty"`
+	ServiceTier string `json:"service_tier,omitempty"`
 }
 
 // Store is the cursor file of one plugin data directory.
@@ -66,18 +76,25 @@ func (s *Store) Put(path string, c Cursor) error {
 func (s *Store) All() map[string]Cursor { return s.load() }
 
 // Update records several cursors in one write and drops cursors whose
-// transcript no longer exists. Callers hold Lock.
+// transcript no longer exists. A Codex rollout compressed to .jsonl.zst
+// still exists: its cursor stays under the .jsonl path it was read as.
+// Callers hold Lock.
 func (s *Store) Update(updates map[string]Cursor) error {
 	m := s.load()
 	for path, c := range updates {
 		m[path] = c
 	}
 	for path, c := range m {
-		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) && !pendingFork(c) {
+		if !exists(path) && !exists(path+".zst") && !pendingFork(c) {
 			delete(m, path)
 		}
 	}
 	return s.write(m)
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return !errors.Is(err, os.ErrNotExist)
 }
 
 // pendingFork reports whether c is a fork's cursor recorded at its start
