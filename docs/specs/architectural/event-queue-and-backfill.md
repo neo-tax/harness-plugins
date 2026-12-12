@@ -11,6 +11,7 @@ affects:
   - internal/ingest/*.go
   - internal/agent/*.go
   - internal/cursor/*.go
+  - internal/backfill/*.go
   - internal/adapter/claudecode/backfill.go
   - internal/adapter/claudecode/sideusage.go
   - cmd/neo-tax-agent/*.go

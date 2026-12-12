@@ -28,6 +28,7 @@ import (
 	"github.com/neo-tax/harness-plugins/internal/adapter/claudecode"
 	"github.com/neo-tax/harness-plugins/internal/adapter/codex"
 	"github.com/neo-tax/harness-plugins/internal/agent"
+	"github.com/neo-tax/harness-plugins/internal/backfill"
 	"github.com/neo-tax/harness-plugins/internal/cursor"
 	"github.com/neo-tax/harness-plugins/internal/enroll"
 	"github.com/neo-tax/harness-plugins/internal/telemetry"
@@ -70,7 +71,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "hook":
 		return hook(args[1:], stdin)
 	case "backfill":
-		return backfill(args[1:], stdout, stderr)
+		return backfillCommand(args[1:], stdout, stderr)
 	case "sessions":
 		return sessions(args[1:], stdout, stderr)
 	case "otel-headers":
@@ -463,7 +464,7 @@ var startBackfill = func(dataDir string, restart bool) error {
 	return cmd.Process.Release()
 }
 
-func backfill(args []string, stdout, stderr io.Writer) int {
+func backfillCommand(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("backfill", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dir := fs.String("data-dir", "", "plugin data directory (default $CLAUDE_PLUGIN_DATA)")
@@ -478,8 +479,8 @@ func backfill(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if *background {
-		switch err := claudecode.CheckBackfill(d); {
-		case errors.Is(err, claudecode.ErrBackfillRunning):
+		switch err := backfill.Check(d); {
+		case errors.Is(err, backfill.ErrRunning):
 			fmt.Fprintln(stdout, "A backfill is already running.")
 			return 0
 		case err != nil:
@@ -494,7 +495,7 @@ func backfill(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	err := claudecode.Backfill(context.Background(), claudecode.BackfillOptions{DataDir: d, AgentVersion: Version, Out: stdout, Restart: *restart})
-	if errors.Is(err, claudecode.ErrBackfillRunning) {
+	if errors.Is(err, backfill.ErrRunning) {
 		fmt.Fprintln(stdout, "A backfill is already running.")
 		return 0
 	}
@@ -502,7 +503,7 @@ func backfill(args []string, stdout, stderr io.Writer) int {
 		// Login runs the backfill detached, with no terminal to report to.
 		reason := "error"
 		switch {
-		case errors.Is(err, claudecode.ErrCannotSend):
+		case errors.Is(err, backfill.ErrCannotSend):
 			reason = "device cannot send"
 		case errors.Is(err, cursor.ErrBusy):
 			reason = "cursor lock busy"

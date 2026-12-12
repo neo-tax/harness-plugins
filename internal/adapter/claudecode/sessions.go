@@ -59,12 +59,12 @@ func ListSessions(o ListOptions) []SessionSummary {
 	queued := queue.New(o.DataDir).SessionIDs()
 	out := make([]SessionSummary, 0, len(ts))
 	for _, t := range ts {
-		id := sessionIDOf(t.path)
-		s := SessionSummary{SessionID: id, LastActive: t.mod, Status: StatusUnread, Title: readTitle(t.path)}
-		if start, ok := readSessionStart(t.path); ok {
+		id := sessionIDOf(t.Path)
+		s := SessionSummary{SessionID: id, LastActive: t.Mod, Status: StatusUnread, Title: readTitle(t.Path)}
+		if start, ok := readSessionStart(t.Path); ok {
 			s.Branch = start.GitBranch
 		}
-		switch _, read := cursors[t.path]; {
+		switch _, read := cursors[t.Path]; {
 		case queued[id]:
 			s.Status = StatusQueued
 		case read:

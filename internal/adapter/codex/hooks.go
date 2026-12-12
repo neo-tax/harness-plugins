@@ -4,10 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/neo-tax/harness-plugins/contract"
@@ -112,7 +110,7 @@ func RunHook(ctx context.Context, name string, stdin io.Reader, o HookOptions) (
 	a := agent.New(o.DataDir)
 	a.Queue.Now = o.Now
 	if err := emit(a, name, p, o); err != nil {
-		agent.Logf(o.DataDir, "hook=%s harness=codex emit failed: %s", name, errClass(err))
+		agent.Logf(o.DataDir, "hook=%s harness=codex emit failed: %s", name, agent.ErrClass(err))
 	}
 	a.Queue.PruneDeadLetters()
 	if client, err := enroll.Client(o.DataDir, o.HTTP); err == nil {
@@ -124,15 +122,6 @@ func RunHook(ctx context.Context, name string, stdin io.Reader, o HookOptions) (
 		}
 	}
 	return nil
-}
-
-// errClass names an error without its message, which may carry a path.
-func errClass(err error) string {
-	var pe *os.PathError
-	if errors.As(err, &pe) {
-		return "file " + pe.Op
-	}
-	return fmt.Sprintf("%T", err)
 }
 
 func emit(a *agent.Agent, name string, p hookPayload, o HookOptions) error {
@@ -188,7 +177,7 @@ func emit(a *agent.Agent, name string, p hookPayload, o HookOptions) error {
 		if locked && p.TranscriptPath != "" {
 			res, err := TailEvents(ctx, p.TranscriptPath, store)
 			if err != nil {
-				agent.Logf(o.DataDir, "hook=%s harness=codex rollout read failed: %s", name, errClass(err))
+				agent.Logf(o.DataDir, "hook=%s harness=codex rollout read failed: %s", name, agent.ErrClass(err))
 			}
 			if res.ParseFailures > 0 {
 				agent.Logf(o.DataDir, "hook=%s harness=codex parse_failures=%d harness_version=%s", name, res.ParseFailures, version)
