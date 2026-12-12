@@ -4,19 +4,34 @@
 # same arguments and standard input.
 #
 # NEO_TAX_AGENT_BIN overrides the binary (development and CI).
+#
+# The Claude Code and Codex plugins ship this same file; the manifest beside
+# it says which harness runs it.
+# @spec: codex-adapter#launcher-detects-harness
 set -eu
 
-# Hooks pass the plugin data directory; a skill's Bash call does not, so
-# fall back to where Claude Code keeps data for neo-tax@neo-tax-plugins.
-NEO_TAX_DATA_DIR="${NEO_TAX_DATA_DIR:-${CLAUDE_PLUGIN_DATA:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/data/neo-tax-neo-tax-plugins}}"
-export NEO_TAX_DATA_DIR
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+if [ -f "$root/.codex-plugin/plugin.json" ]; then
+  manifest="$root/.codex-plugin/plugin.json"
+  NEO_TAX_HARNESS="${NEO_TAX_HARNESS:-codex}"
+  # Codex sets CLAUDE_PLUGIN_DATA too, for Claude Code plugins it runs; a
+  # Codex device keeps to Codex's own data directory for this plugin, which
+  # managed hooks share.
+  NEO_TAX_DATA_DIR="${NEO_TAX_DATA_DIR:-${CODEX_HOME:-$HOME/.codex}/plugins/data/neo-tax-neo-tax-plugins}"
+else
+  manifest="$root/.claude-plugin/plugin.json"
+  NEO_TAX_HARNESS="${NEO_TAX_HARNESS:-claude-code}"
+  # Hooks pass the plugin data directory; a skill's Bash call does not, so
+  # fall back to where Claude Code keeps data for neo-tax@neo-tax-plugins.
+  NEO_TAX_DATA_DIR="${NEO_TAX_DATA_DIR:-${CLAUDE_PLUGIN_DATA:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/data/neo-tax-neo-tax-plugins}}"
+fi
+export NEO_TAX_HARNESS NEO_TAX_DATA_DIR
 
 if [ -n "${NEO_TAX_AGENT_BIN:-}" ]; then
   exec "$NEO_TAX_AGENT_BIN" "$@"
 fi
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-version=$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$root/.claude-plugin/plugin.json" | head -n 1)
+version=$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$manifest" | head -n 1)
 repo="neo-tax/harness-plugins"
 
 case "$(uname -s)" in
