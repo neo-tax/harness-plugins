@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -86,7 +85,7 @@ func RunHook(ctx context.Context, name string, stdin io.Reader, o HookOptions) (
 	a := agent.New(o.DataDir)
 	a.Queue.Now = o.Now
 	if err := emit(a, name, p, o); err != nil {
-		agent.Logf(o.DataDir, "hook=%s emit failed: %s", name, errClass(err))
+		agent.Logf(o.DataDir, "hook=%s emit failed: %s", name, agent.ErrClass(err))
 	}
 	// @spec: event-queue-and-backfill#dead-letter-retention
 	a.Queue.PruneDeadLetters()
@@ -110,15 +109,6 @@ func isHook(name string) bool {
 	return false
 }
 
-// errClass names an error without its message, which may carry a path.
-func errClass(err error) string {
-	var pe *os.PathError
-	if errors.As(err, &pe) {
-		return "file " + pe.Op
-	}
-	return fmt.Sprintf("%T", err)
-}
-
 func emit(a *agent.Agent, name string, p payload, o HookOptions) error {
 	dev, _ := enroll.Load(o.DataDir) // events queue before enrollment; device_id is stamped at send
 	git := gitident.Identify(p.Cwd)
@@ -137,7 +127,7 @@ func emit(a *agent.Agent, name string, p payload, o HookOptions) error {
 			wait = CostStateWait
 		}
 		if side, err = sideUsage(ctx, p.TranscriptPath, wait); err != nil {
-			agent.Logf(o.DataDir, "hook=%s side usage unavailable: %s", name, errClass(err))
+			agent.Logf(o.DataDir, "hook=%s side usage unavailable: %s", name, agent.ErrClass(err))
 		}
 	}
 
@@ -198,7 +188,7 @@ func emit(a *agent.Agent, name string, p payload, o HookOptions) error {
 		if locked && p.Source == "fork" {
 			if _, ok := store.All()[p.TranscriptPath]; !ok {
 				if err := store.Put(p.TranscriptPath, cursor.Cursor{Since: ctx.Now.UTC()}); err != nil {
-					agent.Logf(o.DataDir, "hook=%s fork start not recorded: %s", name, errClass(err))
+					agent.Logf(o.DataDir, "hook=%s fork start not recorded: %s", name, agent.ErrClass(err))
 				}
 			}
 		}
@@ -206,7 +196,7 @@ func emit(a *agent.Agent, name string, p payload, o HookOptions) error {
 		if locked {
 			res, err := TailEvents(ctx, p.TranscriptPath, store)
 			if err != nil {
-				agent.Logf(o.DataDir, "hook=%s transcript read failed: %s", name, errClass(err))
+				agent.Logf(o.DataDir, "hook=%s transcript read failed: %s", name, agent.ErrClass(err))
 			}
 			if res.ParseFailures > 0 {
 				agent.Logf(o.DataDir, "hook=%s parse_failures=%d harness_version=%s", name, res.ParseFailures, lastVersion(p.TranscriptPath, store))

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -36,4 +37,14 @@ type logFile string
 func (d logFile) Write(p []byte) (int, error) {
 	Logf(string(d), "%s", strings.TrimRight(string(p), "\n"))
 	return len(p), nil
+}
+
+// ErrClass names an error for a log line without its message, which may
+// carry a path.
+func ErrClass(err error) string {
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		return "file " + pe.Op
+	}
+	return fmt.Sprintf("%T", err)
 }

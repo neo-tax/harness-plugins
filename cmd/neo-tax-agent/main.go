@@ -28,6 +28,7 @@ import (
 	"github.com/neo-tax/harness-plugins/internal/adapter/claudecode"
 	"github.com/neo-tax/harness-plugins/internal/adapter/codex"
 	"github.com/neo-tax/harness-plugins/internal/agent"
+	"github.com/neo-tax/harness-plugins/internal/backfill"
 	"github.com/neo-tax/harness-plugins/internal/cursor"
 	"github.com/neo-tax/harness-plugins/internal/enroll"
 	"github.com/neo-tax/harness-plugins/internal/telemetry"
@@ -70,7 +71,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "hook":
 		return hook(args[1:], stdin)
 	case "backfill":
-		return backfill(args[1:], stdout, stderr)
+		return backfillCommand(args[1:], stdout, stderr)
 	case "sessions":
 		return sessions(args[1:], stdout, stderr)
 	case "otel-headers":
@@ -203,7 +204,7 @@ func hook(args []string, stdin io.Reader) int {
 	name := fs.Arg(0)
 	switch *harness {
 	case codex.Harness:
-		d := codexDataDir(*dir)
+		d := harnessDataDir(*harness, *dir)
 		if d == "" || !codex.IsHook(name) {
 			return 0
 		}
@@ -261,6 +262,14 @@ var startHook = func(harness, dataDir, name string, payload []byte) error {
 	return errors.Join(werr, w.Close(), cmd.Process.Release())
 }
 
+// harnessDataDir is the agent's data directory for a harness.
+func harnessDataDir(harness, flagValue string) string {
+	if harness == codex.Harness {
+		return codexDataDir(flagValue)
+	}
+	return dataDir(flagValue)
+}
+
 // codexDataDir is the agent's data directory under Codex: the one Codex
 // gives the neo-tax@neo-tax-plugins plugin, whether the hooks come from the
 // plugin or from an admin, so both share one device and one queue. The
@@ -302,10 +311,10 @@ func login(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "neo-tax-agent: unknown harness %q; use claude-code or codex\n", *harness)
 		return 2
 	}
-	d := dataDir(*dir)
+	d := harnessDataDir(*harness, *dir)
 	accountEmail := claudecode.AccountEmail
 	if *harness == codex.Harness {
-		d, accountEmail = codexDataDir(*dir), nil
+		accountEmail = nil // Codex keeps no account email on disk
 	}
 	if d == "" {
 		fmt.Fprintln(stderr, "neo-tax-agent: no plugin data directory; pass --data-dir")
@@ -378,16 +387,14 @@ func login(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "neo-tax-agent:", err)
 		return 1
 	}
-	if *harness == codex.Harness {
-		return 0 // Codex sessions on disk are sent by a backfill once it reads rollouts
-	}
 	// @spec: event-queue-and-backfill#backfill-after-login
 	// @spec: device-enrollment#backfill-after-interactive-login
-	if err := startBackfill(d, false); err != nil {
+	// @spec: codex-adapter#backfill-after-login
+	if err := startBackfill(*harness, d, false); err != nil {
 		fmt.Fprintln(stderr, "neo-tax-agent: could not start the backfill; run neo-tax:backfill:", err)
 		return 0
 	}
-	fmt.Fprintln(stdout, "Sending Neo.Tax the usage metadata of your past Claude Code sessions in the background. "+neverSent)
+	fmt.Fprintln(stdout, "Sending Neo.Tax the usage metadata of your past "+harnessNames[*harness]+" sessions in the background. "+neverSent)
 	return 0
 }
 
@@ -446,12 +453,12 @@ func shellQuote(s string) string {
 
 // startBackfill runs "neo-tax-agent backfill" detached from this process,
 // so login returns while the backfill runs under its own command.
-var startBackfill = func(dataDir string, restart bool) error {
+var startBackfill = func(harness, dataDir string, restart bool) error {
 	self, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	args := []string{"backfill", "--data-dir", dataDir}
+	args := []string{"backfill", "--harness", harness, "--data-dir", dataDir}
 	if restart {
 		args = append(args, "--restart")
 	}
@@ -463,38 +470,49 @@ var startBackfill = func(dataDir string, restart bool) error {
 	return cmd.Process.Release()
 }
 
-func backfill(args []string, stdout, stderr io.Writer) int {
+func backfillCommand(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("backfill", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	dir := fs.String("data-dir", "", "plugin data directory (default $CLAUDE_PLUGIN_DATA)")
+	harness := harnessFlag(fs)
+	dir := fs.String("data-dir", "", "agent data directory (default: the harness's plugin data directory)")
 	background := fs.Bool("background", false, "start the backfill detached and return")
 	restart := fs.Bool("restart", false, "ignore a paused backfill and start over from the newest transcript")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	d := dataDir(*dir)
+	name, ok := harnessNames[*harness]
+	if !ok {
+		fmt.Fprintf(stderr, "neo-tax-agent: unknown harness %q; use claude-code or codex\n", *harness)
+		return 2
+	}
+	d := harnessDataDir(*harness, *dir)
 	if d == "" {
 		fmt.Fprintln(stderr, "neo-tax-agent: no plugin data directory; pass --data-dir")
 		return 2
 	}
 	if *background {
-		switch err := claudecode.CheckBackfill(d); {
-		case errors.Is(err, claudecode.ErrBackfillRunning):
+		switch err := backfill.Check(d); {
+		case errors.Is(err, backfill.ErrRunning):
 			fmt.Fprintln(stdout, "A backfill is already running.")
 			return 0
 		case err != nil:
 			fmt.Fprintln(stderr, "neo-tax-agent:", err)
 			return 1
 		}
-		if err := startBackfill(d, *restart); err != nil {
+		if err := startBackfill(*harness, d, *restart); err != nil {
 			fmt.Fprintln(stderr, "neo-tax-agent: could not start the backfill:", err)
 			return 1
 		}
-		fmt.Fprintln(stdout, "Started sending Neo.Tax the usage metadata of your Claude Code sessions in the background. "+neverSent)
+		fmt.Fprintln(stdout, "Started sending Neo.Tax the usage metadata of your "+name+" sessions in the background. "+neverSent)
 		return 0
 	}
-	err := claudecode.Backfill(context.Background(), claudecode.BackfillOptions{DataDir: d, AgentVersion: Version, Out: stdout, Restart: *restart})
-	if errors.Is(err, claudecode.ErrBackfillRunning) {
+	var err error
+	if *harness == codex.Harness {
+		err = codex.Backfill(context.Background(), codex.BackfillOptions{DataDir: d, AgentVersion: Version, Out: stdout, Restart: *restart})
+	} else {
+		err = claudecode.Backfill(context.Background(), claudecode.BackfillOptions{DataDir: d, AgentVersion: Version, Out: stdout, Restart: *restart})
+	}
+	if errors.Is(err, backfill.ErrRunning) {
 		fmt.Fprintln(stdout, "A backfill is already running.")
 		return 0
 	}
@@ -502,7 +520,7 @@ func backfill(args []string, stdout, stderr io.Writer) int {
 		// Login runs the backfill detached, with no terminal to report to.
 		reason := "error"
 		switch {
-		case errors.Is(err, claudecode.ErrCannotSend):
+		case errors.Is(err, backfill.ErrCannotSend):
 			reason = "device cannot send"
 		case errors.Is(err, cursor.ErrBusy):
 			reason = "cursor lock busy"
