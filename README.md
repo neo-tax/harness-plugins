@@ -20,7 +20,7 @@ This page is written for engineers and IT or security admins evaluating the plug
 | Session id, timestamps, and Claude Code or Codex version | Session titles |
 | A random device id | |
 
-To match a session id in Neo.Tax to a conversation you remember, run `/neo-tax:sessions`. It lists your recent sessions with their titles and whether each was sent. The titles are read and shown on your machine only.
+To match a session id in Neo.Tax to a conversation you remember, run `/neo-tax:sessions` in Claude Code. It lists your recent sessions with their titles and whether each was sent. The titles are read and shown on your machine only. Codex has no such command yet: a Codex session id is the thread id at the end of its rollout file's name under `~/.codex/sessions`.
 
 At login, the engineer confirms their email, and the plugin sends it once along with the machine's hostname, OS, and CPU architecture. That email is stored with the device's key on Neo.Tax's side. It is not attached to each event.
 

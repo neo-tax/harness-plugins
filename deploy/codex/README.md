@@ -29,10 +29,10 @@ if (Test-Path -LiteralPath $dir) {
 } else {
   New-Item -ItemType Directory -Path $dir | Out-Null
 }
-icacls $dir /setowner '*S-1-5-32-544' /T /L
-if ($LASTEXITCODE) { throw 'icacls /setowner failed' }
 icacls $dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' /L
 if ($LASTEXITCODE) { throw 'icacls /grant failed' }
+icacls $dir /setowner '*S-1-5-32-544' /T /L
+if ($LASTEXITCODE) { throw 'icacls /setowner failed' }
 if (Get-ChildItem -LiteralPath $dir -Force) {
   icacls "$dir\*" /reset /T /L
   if ($LASTEXITCODE) { throw 'icacls /reset failed' }
