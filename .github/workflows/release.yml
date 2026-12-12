@@ -59,7 +59,7 @@ jobs:
 
   # Opens the release pull request once the tagged commit has passed the
   # checks, so a tag the workflow refuses never gets one. Merging it is not
-  # done here: scripts/finish-release.sh fast-forwards main to the commit.
+  # done here: release/finish-release.sh fast-forwards main to the commit.
   # @spec: test-and-release#release-pull-request-by-workflow
   open_pull_request:
     needs: check
@@ -82,7 +82,7 @@ jobs:
             --title "Release $GITHUB_REF_NAME" \
             --body "Bumps every plugin to ${GITHUB_REF_NAME#v} and pins the stable marketplace to $GITHUB_REF_NAME, in the one commit $GITHUB_REF_NAME points at.
 
-          This workflow builds and publishes $GITHUB_REF_NAME from that commit and installs it the way a fleet does. Once it and CI pass, an organization admin runs \`scripts/finish-release.sh $GITHUB_REF_NAME\`, which fast-forwards main to the commit and marks this pull request merged. Do not use the merge button: a squash would leave $GITHUB_REF_NAME off main.
+          This workflow builds and publishes $GITHUB_REF_NAME from that commit and installs it the way a fleet does. Once it and CI pass, an organization admin runs \`release/finish-release.sh $GITHUB_REF_NAME\`, which fast-forwards main to the commit and marks this pull request merged. Do not use the merge button: a squash would leave $GITHUB_REF_NAME off main.
 
           Finishing it is what points every engineer's install and auto-update at $GITHUB_REF_NAME."
 

@@ -68,8 +68,8 @@ paths = [
   "plugins/**",
   "deploy/**",
   "internal/release/**",
-  "scripts/prepare-release.sh",
-  "scripts/finish-release.sh",
+  "release/prepare-release.sh",
+  "release/finish-release.sh",
   ".github/**",
 ]
 terms = ["release", "marketplace", "managed settings", "fleet", "pin", "github actions", "signing"]

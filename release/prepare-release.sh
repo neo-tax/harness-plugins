@@ -3,14 +3,14 @@
 # the plugin manifests to the next version, the stable marketplace's pin
 # included, tags that commit with an annotated tag carrying its message,
 # pushes both, and follows the release workflow the tag starts, which opens
-# the release pull request. scripts/finish-release.sh then fast-forwards main
+# the release pull request. release/finish-release.sh then fast-forwards main
 # to the commit, which is what rolls the release out.
 #
 # The bump starts from the newest v* tag when it is ahead of main, and the
 # pull requests of earlier releases that can no longer be finished, because
 # main moved before they were, are closed as superseded.
 #
-#   scripts/prepare-release.sh [--dry-run] [major|minor|patch]
+#   release/prepare-release.sh [--dry-run] [major|minor|patch]
 #
 # Asks for the release type when it is not given. Only an organization admin
 # can run it to the end: the v* tag is guarded by the release-tags ruleset,
@@ -69,7 +69,7 @@ for head in $(gh pr list --base main --state open --json headRefName \
   prev=${head#release/}
   if commit=$(git rev-parse -q --verify "refs/tags/$prev^{commit}") &&
     [ "$(git rev-parse "$commit^")" = "$sha" ]; then
-    die "$prev can still be finished: run scripts/finish-release.sh $prev, or close its pull request to abandon it"
+    die "$prev can still be finished: run release/finish-release.sh $prev, or close its pull request to abandon it"
   fi
   superseded="$superseded $head"
 done
@@ -168,4 +168,4 @@ done
 gh run watch "$run" --exit-status || die "the release workflow failed: $(gh run view "$run" --json url --jq .url)"
 
 pr=$(gh pr list --head "$branch" --base main --state open --json url --jq '.[0].url // empty')
-echo "Released $tag${pr:+ and opened $pr}. When CI on it passes, run: scripts/finish-release.sh $tag"
+echo "Released $tag${pr:+ and opened $pr}. When CI on it passes, run: release/finish-release.sh $tag"
