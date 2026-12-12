@@ -17,13 +17,16 @@ Download the agent for each platform from this repository's [releases](https://g
 
 Make it executable on macOS and Linux. Any other path works too: change the paths in the hooks to match. On Windows, keep spaces out of the path: Codex runs a hook through the engineer's shell, `cmd` or PowerShell, and no quoting of a path with spaces runs in both.
 
-On Windows, create the folder and lock it down before you copy the agent in. Unlike `Program Files`, a new folder under `ProgramData` lets any user add files to it, so an engineer could otherwise replace the agent that every user's hooks run:
+On Windows, create the folder fresh and lock it down before you copy the agent in. Unlike `Program Files`, a new folder under `ProgramData` lets any user add files to it, so an engineer could otherwise replace the agent that every user's hooks run. Delete the folder first in case someone created it already: its creator owns it and could have granted themselves access that resetting the permissions does not remove. The commands use well-known SIDs (SYSTEM, Administrators, Users) so they work in every Windows language:
 
 ```powershell
-New-Item -ItemType Directory -Force C:\ProgramData\Neo.Tax
-icacls C:\ProgramData\Neo.Tax /inheritance:r /grant:r "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" "Users:(OI)(CI)RX"
-icacls C:\ProgramData\Neo.Tax /setowner Administrators /T
-``` To update the agent, replace the file. Nothing updates it for you.
+Remove-Item -Recurse -Force -ErrorAction SilentlyContinue C:\ProgramData\Neo.Tax
+New-Item -ItemType Directory C:\ProgramData\Neo.Tax
+icacls C:\ProgramData\Neo.Tax /setowner "*S-1-5-32-544"
+icacls C:\ProgramData\Neo.Tax /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX"
+```
+
+To update the agent, replace the file. Nothing updates it for you.
 
 ## 2. Deploy the hooks
 
