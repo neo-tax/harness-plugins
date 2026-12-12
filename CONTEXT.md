@@ -60,6 +60,10 @@ The code that runs on an engineer's machine to observe AI coding sessions and re
 
 **Telemetry credential**: From v1.0, the short-lived credential the agent obtains with the device key and hands to Claude Code's telemetry exporter through `otelHeadersHelper`, so telemetry is attributed to that device. _Avoid_: OTEL token, device token
 
+**Managed gateway**: An OpenRouter organization Neo.Tax runs for a customer, through which that customer's harnesses call models; Neo.Tax issues its keys and sets its spending limits. _Avoid_: proxy, OpenRouter account
+
+**Gateway key**: The key a device holds for calling models through its organization's Managed gateway, issued by Neo.Tax to the device and kept only on the device; the agent hands it to Claude Code through `apiKeyHelper`. _Avoid_: API key, OpenRouter key, device key (that one authorizes ingest)
+
 **Wire contract**: The JSON Schema definitions of every request and response between the agent and Neo.Tax, owned by this repo and versioned by `contract_version`. _Avoid_: API, protocol, payload format
 
 **Cursor**: The agent's record, per transcript, of how far it has read and the last message it emitted, so each hook reads only the new tail; a session's main-transcript cursor also records which PR links it has sent.
