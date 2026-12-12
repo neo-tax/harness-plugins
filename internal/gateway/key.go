@@ -87,8 +87,11 @@ func Key(ctx context.Context, o Options) (string, error) {
 	// @spec: managed-gateway-key#one-fetch-at-a-time
 	lock := flock.New(filepath.Join(o.DataDir, lockFile))
 	locked, err := lock.TryLockContext(ctx, 50*time.Millisecond)
-	if err != nil || !locked {
+	switch {
+	case (err == nil && !locked) || errors.Is(err, context.DeadlineExceeded):
 		return "", fmt.Errorf("%w: another gateway-key run held its lock too long", ErrUnavailable)
+	case err != nil:
+		return "", fmt.Errorf("%w: could not take the gateway-key lock", ErrUnavailable)
 	}
 	defer lock.Unlock()
 	stale, ok := load(o.DataDir)
