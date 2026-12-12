@@ -41,7 +41,7 @@ Managed settings are strict JSON, so they can't carry comments. If your organiza
 
 ### With a Managed gateway
 
-If Neo.Tax runs a Managed gateway for your organization, deploy [`managed-settings.gateway.json`](managed-settings.gateway.json) instead: it is everything above plus two settings that send Claude Code's model calls through the gateway.
+If Neo.Tax runs a Managed gateway for your organization, deploy [`managed-settings.gateway.json`](managed-settings.gateway.json) instead: it is everything above plus `apiKeyHelper` and `ANTHROPIC_BASE_URL`, which send Claude Code's model calls through the gateway, and `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` set empty.
 
 - **`apiKeyHelper`** runs the plugin's agent, which hands Claude Code this machine's Gateway key. Each machine fetches its own key from Neo.Tax with its device key and keeps it on the machine, so there's no key to paste or rotate. A machine gets no key until the engineer has run `/neo-tax:login`, and loses it if you revoke its device in Neo.Tax.
 - **`ANTHROPIC_BASE_URL`** points Claude Code at OpenRouter's Anthropic-compatible endpoint, `https://openrouter.ai/api`.

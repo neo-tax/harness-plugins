@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gofrs/flock"
+
 	"github.com/neo-tax/harness-plugins/internal/enroll"
 	"github.com/neo-tax/harness-plugins/internal/fakeingest"
 	"github.com/neo-tax/harness-plugins/internal/gateway"
@@ -318,5 +320,38 @@ func TestConcurrentRunsShareOneFetch(t *testing.T) {
 	}
 	if n := f.fake.IssuedGatewayKeys(); n != 1 {
 		t.Errorf("issued %d keys, want 1", n)
+	}
+}
+
+// @spec: managed-gateway-key#one-fetch-at-a-time
+func TestLockHeldByAnotherRunTimesOut(t *testing.T) {
+	f := newFixture(t)
+	f.enroll()
+	other := flock.New(filepath.Join(f.dir, "gateway-key.lock"))
+	if err := other.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	defer other.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	_, err := gateway.Key(ctx, gateway.Options{DataDir: f.dir})
+	if !errors.Is(err, gateway.ErrUnavailable) || !strings.Contains(err.Error(), "held its lock too long") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// @spec: managed-gateway-key#one-fetch-at-a-time
+func TestLockThatCannotBeOpenedIsReportedAsSuch(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs file permissions that refuse the current user")
+	}
+	f := newFixture(t)
+	f.enroll()
+	if err := os.WriteFile(filepath.Join(f.dir, "gateway-key.lock"), nil, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.key()
+	if !errors.Is(err, gateway.ErrUnavailable) || !strings.Contains(err.Error(), "could not take") {
+		t.Fatalf("got %v", err)
 	}
 }
