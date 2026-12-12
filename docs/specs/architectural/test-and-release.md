@@ -4,7 +4,7 @@ kind: architectural
 owner:
   - Firas Abuzaid
 created: 2026-10-24
-updated: 2026-12-07
+updated: 2026-12-12
 version: 9
 affects:
   - internal/fakeingest/*.go
@@ -101,7 +101,7 @@ The agent is a static Go binary. It ships to every engineer's laptop, often push
 
 ### Cutting a release
 
-1. Have an organization admin, the only role the `release-tags` ruleset lets create a `v*` tag and the only one that bypasses main's ruleset, run `scripts/prepare-release.sh [major|minor|patch]` from a clean, up-to-date checkout of main; it asks for the release type when none is given. It checks that main is green, and with `go run ./cmd/release-check -bump` sets `version` in every `plugins/*/.claude-plugin/plugin.json`, the versions and source refs in `.claude-plugin/marketplace.json`, and, from v1.0, the metadata and plugin versions in `channels/latest/marketplace.json`. It commits that as `Version bump to X.Y.Z` on `release/vX.Y.Z`, tags the commit with the same message, pushes the branch and the tag atomically, and follows the release workflow, which opens the `Release vX.Y.Z` pull request. `--dry-run` shows the bump and reverts it without committing or pushing.
+1. Have an organization admin, the only role the `release-tags` ruleset lets create a `v*` tag and the only one that bypasses main's ruleset, run `scripts/prepare-release.sh [major|minor|patch]` from a clean, up-to-date checkout of main; it asks for the release type when none is given. It checks that main is green, and with `go run ./cmd/release-check -bump` sets `version` in every `plugins/*/.claude-plugin/plugin.json`, the versions and source refs in `.claude-plugin/marketplace.json`, and, from v1.0, the metadata and plugin versions in `channels/latest/marketplace.json`. It commits that as `Version bump to X.Y.Z` on `release/vX.Y.Z`, tags the commit with the same message, pushes the branch and the tag atomically, and follows the release workflow, which opens the `Release vX.Y.Z` pull request. The workflow opens it with its own token, so "Allow GitHub Actions to create and approve pull requests" must be on at the enterprise, organization, and repository levels; without it every other job passes and only `open_pull_request` fails. `--dry-run` shows the bump and reverts it without committing or pushing.
 2. Wait for the release workflow to finish. It fails before building if the tagged commit is not a manifest-only commit on top of main or the manifests disagree with the tag, and it fails if the fleet-style install of the published release fails. Engineers stay on the previous release throughout.
 3. Once CI on the pull request is green, have an organization admin run `scripts/finish-release.sh vX.Y.Z`. It checks that main has not moved, that the release workflow succeeded, and that CI is green, then fast-forwards main to the tagged commit, which rolls the release out and marks the pull request merged. Never merge the release pull request with the merge button.
 
