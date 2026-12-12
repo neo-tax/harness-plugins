@@ -66,9 +66,7 @@ type payload struct {
 	Type string `json:"type"`
 	// session_meta
 	ID         string `json:"id"`
-	SessionID  string `json:"session_id"`
 	CLIVersion string `json:"cli_version"`
-	Originator string `json:"originator"`
 	// turn_context and token_usage_record
 	Model string `json:"model"`
 	// token_usage_record
@@ -132,7 +130,7 @@ func openRollout(path string) (r io.ReadCloser, size int64, err error) {
 		if zerr != nil {
 			return nil, 0, err
 		}
-		d, derr := zstd.NewReader(zf)
+		d, derr := zstd.NewReader(zf, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true))
 		if derr != nil {
 			zf.Close()
 			return nil, 0, derr
@@ -177,7 +175,7 @@ func readTail(ctx Context, path string, c cursor.Cursor, subagentID *string) (ta
 	defer f.Close()
 	r := bufio.NewReaderSize(f, 256<<10)
 	first, _ := r.Peek(4 << 10)
-	head := lineID(first)
+	head := firstLineID(first)
 	// A rollout shorter than the cursor, or whose first line changed, was
 	// rewritten (Codex migrates old rollouts to a new layout); read it
 	// again from the start and let the server's idempotency key discard
@@ -186,9 +184,16 @@ func readTail(ctx Context, path string, c cursor.Cursor, subagentID *string) (ta
 		c = cursor.Cursor{}
 	}
 	c.Head = head
+	if c.Thread == "" {
+		c.Thread = threadFromName(path)
+	}
 	out.cursor = c
-	if _, err := io.CopyN(io.Discard, r, c.Offset); err != nil {
-		return out, nil // shorter than the cursor while compressed; nothing new
+	if err := skip(f, r, c.Offset); errors.Is(err, io.EOF) {
+		// A compressed rollout shorter than the cursor: nothing new, and
+		// Codex compresses only rollouts it has stopped writing.
+		return out, nil
+	} else if err != nil {
+		return out, err
 	}
 	offset := c.Offset
 	seen := map[string]bool{}
@@ -214,10 +219,12 @@ func readTail(ctx Context, path string, c cursor.Cursor, subagentID *string) (ta
 		}
 		switch l.Type {
 		case "session_meta":
-			if out.cursor.Thread == "" {
-				out.cursor.Thread = p.ID
-			}
-			if p.CLIVersion != "" {
+			// Only the rollout's first line is its own session_meta; one
+			// copied from a parent names the parent.
+			if offset == int64(len(raw)) {
+				if p.ID != "" {
+					out.cursor.Thread = p.ID
+				}
 				out.cursor.Version = p.CLIVersion
 			}
 		case "turn_context":
@@ -225,7 +232,9 @@ func readTail(ctx Context, path string, c cursor.Cursor, subagentID *string) (ta
 				out.cursor.Model = p.Model
 			}
 		case "event_msg":
-			if p.Type == "thread_settings_applied" && p.ThreadSettings != nil && p.ThreadSettings.ServiceTier != "" {
+			// thread_settings is a snapshot of every setting, so one that
+			// names no tier means the thread has none.
+			if p.Type == "thread_settings_applied" && p.ThreadSettings != nil {
 				out.cursor.ServiceTier = p.ThreadSettings.ServiceTier
 			}
 		case "token_usage_record":
@@ -240,9 +249,42 @@ func readTail(ctx Context, path string, c cursor.Cursor, subagentID *string) (ta
 	return out, nil
 }
 
-// lineID is a short hash of a file's first line, or of its first 4 KB when
+// skip moves r, which reads f through a buffer, offset bytes into the
+// rollout: by seeking a plain file, or by reading through a compressed one.
+// It returns io.EOF when the rollout is shorter than offset.
+func skip(f io.Reader, r *bufio.Reader, offset int64) error {
+	if file, ok := f.(*os.File); ok {
+		if _, err := file.Seek(offset, io.SeekStart); err != nil {
+			return err
+		}
+		r.Reset(file)
+		return nil
+	}
+	if _, err := io.CopyN(io.Discard, r, offset); err != nil {
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			return io.EOF
+		}
+		return err
+	}
+	return nil
+}
+
+// nameID matches the thread id that ends a rollout's file name.
+var nameID = regexp.MustCompile(`([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl(\.zst)?$`)
+
+// threadFromName is the thread id in a rollout's file name, which Codex
+// names after the thread, so a rollout whose session_meta line is
+// unreadable still recognizes its own records.
+func threadFromName(path string) string {
+	if m := nameID.FindStringSubmatch(filepath.Base(path)); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// firstLineID is a short hash of a file's first line, or of its first 4 KB when
 // the line is longer, or "" when the file has neither.
-func lineID(b []byte) string {
+func firstLineID(b []byte) string {
 	if i := bytes.IndexByte(b, '\n'); i >= 0 {
 		b = b[:i+1]
 	} else if len(b) < 4<<10 {
@@ -294,6 +336,7 @@ type Result struct {
 //
 // @spec: codex-adapter#subagent-rollouts-scanned
 func TailEvents(ctx Context, mainPath string, store *cursor.Store) (Result, error) {
+	mainPath = strings.TrimSuffix(mainPath, ".zst")
 	res, moves, err := tailWith(ctx, mainPath, store.All())
 	res.Commit = func() error { return store.Update(moves) }
 	return res, err
@@ -374,17 +417,8 @@ func subagentRollouts(mainPath, sessionID string) []subagent {
 
 // meta is the session_meta a rollout opens with.
 type meta struct {
-	ID         string    `json:"id"`
-	SessionID  string    `json:"session_id"`
-	Timestamp  time.Time `json:"timestamp"`
-	CLIVersion string    `json:"cli_version"`
-	Originator string    `json:"originator"`
-	ForkedFrom string    `json:"forked_from_id"`
-	Git        *struct {
-		Branch        string `json:"branch"`
-		CommitHash    string `json:"commit_hash"`
-		RepositoryURL string `json:"repository_url"`
-	} `json:"git"`
+	ID        string `json:"id"`
+	SessionID string `json:"session_id"`
 }
 
 // readMeta reads a rollout's first line, its session_meta. Codex fills a

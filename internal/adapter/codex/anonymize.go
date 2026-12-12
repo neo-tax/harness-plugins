@@ -40,6 +40,7 @@ const (
 	cwd                 // a working directory, replaced by a fixed path
 	repoURL             // a git remote URL, with the repository replaced
 	nested              // an object kept by the schema under the same key
+	source              // a thread's source: its kind, never a subagent's name or role
 )
 
 // schema is the fields kept of an object, by name; any other field's value
@@ -55,7 +56,7 @@ var usageRecord = schema{
 var payloads = map[string]schema{
 	"session_meta": {
 		"id": keep, "session_id": keep, "parent_thread_id": keep, "timestamp": keep, "originator": keep,
-		"cli_version": keep, "source": keep, "thread_source": keep, "model_provider": keep, "forked_from_id": keep,
+		"cli_version": keep, "source": source, "thread_source": keep, "model_provider": keep, "forked_from_id": keep,
 		"cwd": cwd, "git": nested,
 	},
 	"turn_context":       {"turn_id": keep, "root_turn_id": keep, "model": keep, "effort": keep},
@@ -145,6 +146,36 @@ func (a *Anonymizer) object(raw json.RawMessage, s schema) any {
 			out[k] = a.repoURL(u)
 		case nested:
 			out[k] = a.object(v, nestedSchemas[k])
+		case source:
+			out[k] = threadSource(v)
+		}
+	}
+	return out
+}
+
+// threadSource keeps a session_meta source's kind: a plain string such as
+// "cli" or "exec", the subagent kind under "subagent", and a "guardian"-like
+// name under "other". A spawned agent's source also names its nickname and
+// role, which are replaced.
+func threadSource(raw json.RawMessage) any {
+	var str string
+	if json.Unmarshal(raw, &str) == nil {
+		return scrub(raw)
+	}
+	var m map[string]json.RawMessage
+	if json.Unmarshal(raw, &m) != nil {
+		return redacted
+	}
+	out := map[string]any{}
+	for k, v := range m {
+		var inner map[string]json.RawMessage
+		switch {
+		case json.Unmarshal(v, &str) == nil && k == "other":
+			out[k] = scrub(v)
+		case json.Unmarshal(v, &inner) == nil:
+			out[k] = threadSource(v)
+		default:
+			out[k] = redacted
 		}
 	}
 	return out

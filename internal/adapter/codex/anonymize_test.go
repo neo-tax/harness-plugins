@@ -96,3 +96,18 @@ func TestAnonymizedSessionParsesTheSame(t *testing.T) {
 	}
 	compare(t, toLines(t, r.Events), readExpected(t, "testdata/fixtures/synthetic-0.177.3/expected.jsonl"))
 }
+
+// A spawned agent's source keeps its kind but not the nickname or role the
+// engineer gave it.
+// @spec: codex-adapter#fixtures-anonymized
+func TestAnonymizerKeepsOnlyTheSourceKind(t *testing.T) {
+	in := `{"timestamp":"t","type":"session_meta","payload":{"id":"a","source":{"subagent":{"thread_spawn":{"parent_thread_id":"p","depth":1,"agent_nickname":"Acme bot","agent_role":"Acme reviewer"}}}}}` + "\n" +
+		`{"timestamp":"t","type":"session_meta","payload":{"id":"b","source":"exec"}}` + "\n"
+	var out bytes.Buffer
+	if err := codex.NewAnonymizer().Anonymize(strings.NewReader(in), &out); err != nil {
+		t.Fatal(err)
+	}
+	if s := out.String(); strings.Contains(s, "Acme") || !strings.Contains(s, `"thread_spawn"`) || !strings.Contains(s, `"source":"exec"`) {
+		t.Fatalf("%s", s)
+	}
+}

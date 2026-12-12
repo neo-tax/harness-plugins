@@ -306,3 +306,166 @@ func TestFixtureNamesRecordVersion(t *testing.T) {
 		}
 	}
 }
+
+// tail runs one hook's read and commits it.
+func tail(t *testing.T, sid, main string, store *cursor.Store) []map[string]any {
+	t.Helper()
+	r, err := codex.TailEvents(fixtureContext(sid), main, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	return toLines(t, r.Events)
+}
+
+// Once Codex compresses a rollout, its cursor still holds: the next read
+// starts where the last stopped, compressed or not, and sends nothing twice.
+// @spec: codex-adapter#compressed-rollouts-read
+func TestCompressedRolloutKeepsItsCursor(t *testing.T) {
+	main, sid := copyFixture(t, syntheticDir)
+	store := cursor.Open(t.TempDir())
+	whole, _ := os.ReadFile(main)
+	lines := strings.SplitAfter(string(whole), "\n")
+	os.WriteFile(main, []byte(strings.Join(lines[:7], "")), 0o644)
+	first := tail(t, sid, main, store)
+	// Codex appends the rest, then compresses every rollout of the session.
+	os.WriteFile(main, whole, 0o644)
+	paths, _ := filepath.Glob(filepath.Join(filepath.Dir(main), "rollout-*.jsonl"))
+	for _, p := range paths {
+		compress(t, p)
+	}
+	rest := tail(t, sid, main, store)
+	again := tail(t, sid, main, store)
+	var got, want []string
+	for _, e := range append(first, rest...) {
+		got = append(got, e["message_id"].(string))
+	}
+	for _, e := range readExpected(t, filepath.Join(syntheticDir, "expected.jsonl")) {
+		want = append(want, e["message_id"].(string))
+	}
+	sort.Strings(got)
+	sort.Strings(want)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("sent %v, want %v once each", got, want)
+	}
+	if len(again) != 0 {
+		t.Fatalf("%d events re-sent after compression", len(again))
+	}
+}
+
+// A subagent that started on a later day has its rollout filed under that
+// day's directory, which is scanned; earlier days' are not.
+// @spec: codex-adapter#subagent-rollouts-scanned
+func TestSubagentRolloutsInLaterDateDirectories(t *testing.T) {
+	src, sid := copyFixture(t, syntheticDir)
+	sessions := t.TempDir()
+	day := func(d string) string {
+		dir := filepath.Join(sessions, "2026", "12", d)
+		os.MkdirAll(dir, 0o755)
+		return dir
+	}
+	main := filepath.Join(day("12"), filepath.Base(src))
+	b, _ := os.ReadFile(src)
+	os.WriteFile(main, b, 0o644)
+	guardian, _ := filepath.Glob(filepath.Join(filepath.Dir(src), "*000000000002.jsonl"))
+	g, _ := os.ReadFile(guardian[0])
+	os.WriteFile(filepath.Join(day("13"), filepath.Base(guardian[0])), g, 0o644)
+	// An earlier day's rollout naming the session is not one of its
+	// subagents' (Codex files a rollout under the day it started).
+	os.WriteFile(filepath.Join(day("11"), "rollout-2026-12-11T10-00-00-01a2aaaa-0000-7000-8000-000000000004.jsonl"),
+		[]byte(strings.ReplaceAll(string(g), "000000000002", "000000000004")), 0o644)
+	compare(t, tail(t, sid, main, cursor.Open(t.TempDir())), readExpected(t, filepath.Join(syntheticDir, "expected.jsonl")))
+}
+
+// A rollout rewritten shorter, or rewritten from its first line, is read
+// again from its start; the server's idempotency key discards repeats.
+// @spec: codex-adapter#turns-from-rollout-tail
+func TestRewrittenRolloutRereadFromStart(t *testing.T) {
+	for name, rewrite := range map[string]func(string) string{
+		"shorter": func(s string) string {
+			return strings.SplitAfter(s, "\n")[0] + strings.Join(strings.SplitAfter(s, "\n")[5:6], "")
+		},
+		"new first line": func(s string) string { return strings.Replace(s, `"ordinal":0`, `"ordinal":9`, 1) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			main, sid := copyFixture(t, syntheticDir)
+			store := cursor.Open(t.TempDir())
+			tail(t, sid, main, store)
+			b, _ := os.ReadFile(main)
+			os.WriteFile(main, []byte(rewrite(string(b))), 0o644)
+			if got := tail(t, sid, main, store); len(got) == 0 || got[0]["message_id"] != "resp_1" {
+				t.Fatalf("%v", got)
+			}
+		})
+	}
+}
+
+// A rollout that does not exist yet reads as empty.
+func TestMissingRolloutIsEmpty(t *testing.T) {
+	got := tail(t, "s", filepath.Join(t.TempDir(), "rollout-x.jsonl"), cursor.Open(t.TempDir()))
+	if len(got) != 0 {
+		t.Fatalf("%v", got)
+	}
+}
+
+// Content planted in every content-bearing field reaches no event.
+// @spec: codex-adapter#content-never-read-into-events
+func TestNoContentInEvents(t *testing.T) {
+	main, sid := copyFixture(t, syntheticDir)
+	b, _ := os.ReadFile(main)
+	s := strings.ReplaceAll(string(b), `"[redacted]"`, `"Acme secret"`)
+	s = strings.ReplaceAll(s, `/anonymized/cwd`, `/Users/acme/secret-repo`)
+	s = strings.ReplaceAll(s, `example-org/repo-1`, `acme/secret-repo`)
+	os.WriteFile(main, []byte(s), 0o644)
+	r, err := codex.TailEvents(fixtureContext(sid), main, cursor.Open(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := json.Marshal(r.Events)
+	if len(r.Events) == 0 || bytes.Contains(bytes.ToLower(out), []byte("acme")) || bytes.Contains(out, []byte("secret")) {
+		t.Fatalf("content in events: %s", out)
+	}
+}
+
+// Each turn carries the Codex version of the rollout it was read from, even
+// when a subagent's rollout was written by another version, or a rollout
+// carries a copied session_meta further down.
+// @spec: codex-adapter#rollout-version-recorded
+func TestVersionPerRollout(t *testing.T) {
+	main, sid := copyFixture(t, syntheticDir)
+	guardian, _ := filepath.Glob(filepath.Join(filepath.Dir(main), "*000000000002.jsonl"))
+	g, _ := os.ReadFile(guardian[0])
+	os.WriteFile(guardian[0], []byte(strings.Replace(string(g), `"cli_version":"0.177.3"`, `"cli_version":"0.178.0"`, 1)), 0o644)
+	b, _ := os.ReadFile(main)
+	lines := strings.SplitAfter(string(b), "\n")
+	copied := strings.Replace(strings.Replace(lines[0], `"cli_version":"0.177.3"`, `"cli_version":"0.100.0"`, 1), `"id":"`+sid, `"id":"01a2aaaa-0000-7000-8000-000000000009`, 1)
+	os.WriteFile(main, []byte(lines[0]+copied+strings.Join(lines[1:], "")), 0o644)
+	for _, e := range tail(t, sid, main, cursor.Open(t.TempDir())) {
+		want := "0.177.3"
+		if e["subagent_id"] != nil {
+			want = "0.178.0"
+		}
+		if e["harness_version"] != want {
+			t.Errorf("%s: harness_version %v, want %s", e["message_id"], e["harness_version"], want)
+		}
+	}
+}
+
+// A rollout whose session_meta line is unreadable still knows its own
+// thread from its file name, so its records are not taken for copies.
+// @spec: codex-adapter#copied-records-skipped
+func TestUnreadableSessionMetaKeepsOwnTurns(t *testing.T) {
+	main, sid := copyFixture(t, syntheticDir)
+	b, _ := os.ReadFile(main)
+	lines := strings.SplitAfter(string(b), "\n")
+	os.WriteFile(main, []byte("{not json\n"+strings.Join(lines[1:], "")), 0o644)
+	r, err := codex.TailEvents(fixtureContext(sid), main, cursor.Open(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mainOnly := mainOnly(toLines(t, r.Events)); len(mainOnly) != 3 || r.ParseFailures != 2 {
+		t.Fatalf("%d main turns, %d parse failures", len(mainOnly), r.ParseFailures)
+	}
+}
