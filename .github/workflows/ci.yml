@@ -66,8 +66,13 @@ jobs:
           node-version: 22
       - run: npm install -g @anthropic-ai/claude-code@2.1.325
       - run: claude plugin validate .
-      - name: Validate every plugin directory
-        run: for d in plugins/*/; do claude plugin validate "$d"; done
+      # plugins/codex is a Codex plugin, with no .claude-plugin manifest for
+      # claude to validate; e2e/codex_plugin_test.go checks it.
+      - name: Validate every Claude Code plugin directory
+        run: |
+          for d in plugins/*/; do
+            if [ -d "$d.claude-plugin" ]; then claude plugin validate "$d" || exit 1; fi
+          done
 
   # @spec: test-and-release#install-smoke-test
   # Not required until it has been stable for a release cycle; it needs the

@@ -2,9 +2,9 @@
 
 The `neo-tax` plugin reports **metadata** about AI coding sessions (token counts, model, repository, and branch) to Neo.Tax, so a company can see how much AI spend went into each pull request, ticket, and project. Nobody has to tag anything by hand.
 
-It never sends your prompts, Claude's responses, your code, tool inputs or outputs, file paths, or session titles.
+It never sends your prompts, the model's responses, your code, tool inputs or outputs, file paths, or session titles.
 
-Today it supports [Claude Code](https://claude.com/claude-code), with [Codex](https://openai.com/codex) support coming soon.
+It supports [Claude Code](https://claude.com/claude-code) and [Codex](https://openai.com/codex) (the CLI and the desktop app).
 
 This page is written for engineers and IT or security admins evaluating the plugin. If you want to work on the code, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -17,7 +17,7 @@ This page is written for engineers and IT or security admins evaluating the plug
 | Repository host, owner, and name, from the git remote | Source code |
 | Branch name and current commit hash | Tool inputs and outputs (commands, file contents) |
 | Pull request numbers the session touched | File paths and the working directory |
-| Session id, timestamps, and Claude Code version | Session titles |
+| Session id, timestamps, and Claude Code or Codex version | Session titles |
 | A random device id | |
 
 To match a session id in Neo.Tax to a conversation you remember, run `/neo-tax:sessions`. It lists your recent sessions with their titles and whether each was sent. The titles are read and shown on your machine only.
@@ -47,7 +47,7 @@ The plugin is designed to stay out of the way. It runs in the background, never 
 
 ### Files on disk
 
-Everything lives in Claude Code's plugin data directory, `~/.claude/plugins/data/neo-tax-neo-tax-plugins/`: the downloaded agent binary, the device key, the outgoing queue, a record of how far each session log has been read, and a log file. The log never contains prompt text, response text, tool inputs, or file paths.
+Everything lives in the harness's plugin data directory, `~/.claude/plugins/data/neo-tax-neo-tax-plugins/` for Claude Code and `~/.codex/plugins/data/neo-tax-neo-tax-plugins/` for Codex: the downloaded agent binary, the device key, the outgoing queue, a record of how far each session log has been read, and a log file. The log never contains prompt text, response text, tool inputs, or file paths.
 
 ## See exactly what it sends
 
@@ -61,7 +61,7 @@ go run ./cmd/fake-ingest -record -
 
 ## Installing
 
-### One engineer
+### One engineer, in Claude Code
 
 From inside Claude Code:
 
@@ -70,6 +70,19 @@ From inside Claude Code:
 /plugin install neo-tax@neo-tax-plugins
 /neo-tax:login
 ```
+
+### One engineer, in Codex
+
+From a terminal:
+
+```
+codex plugin marketplace add neo-tax/harness-plugins
+codex plugin add neo-tax@neo-tax-plugins
+```
+
+Then start Codex, open `/hooks`, and trust the plugin's three hooks: Codex runs a plugin's hooks only once you have reviewed them, and asks again whenever the plugin updates. Finally, ask Codex to log in to Neo.Tax, which runs the plugin's `login` skill.
+
+The Codex plugin runs on macOS and Linux. On Windows, use the managed hooks your admin deploys instead (see below).
 
 ### Across your organization
 
@@ -109,13 +122,11 @@ From inside Claude Code:
 
 Then delete `~/.claude/plugins/data/neo-tax-neo-tax-plugins/` to remove the device key and any unsent events. For a fleet install, remove the `enabledPlugins` entry from managed settings.
 
+For Codex, run `codex plugin remove neo-tax@neo-tax-plugins` and delete `~/.codex/plugins/data/neo-tax-neo-tax-plugins/`.
+
 ## Releases
 
 Each release is a tagged GitHub release with binaries for macOS (Apple silicon and Intel), Linux (x86-64 and ARM64), and Windows (x86-64), plus SHA-256 checksums. Installs only move to a new version when the marketplace in this repository is updated to point at it.
-
-## Coming soon
-
-- **Codex support.** The same kind of session metadata, reported from OpenAI's Codex.
 
 ## Questions
 
