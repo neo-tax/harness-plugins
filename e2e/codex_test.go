@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/neo-tax/harness-plugins/internal/backfill"
 )
 
 const codexFixture = "../internal/adapter/codex/testdata/fixtures/synthetic-0.177.3"
@@ -21,6 +23,35 @@ type codexWorld struct {
 
 func newCodexWorld(t *testing.T) *codexWorld {
 	w := &codexWorld{world: newWorld(t), home: t.TempDir(), session: "01a2aaaa-0000-7000-8000-000000000001"}
+	// Runs before the temp dirs are removed: the detached agent processes
+	// hooks start outlive them, and may still be writing.
+	t.Cleanup(w.settle)
+	return w
+}
+
+// settle waits until nothing in the data directory has changed for half a
+// second, so the detached agent processes have finished.
+func (w *codexWorld) settle() {
+	deadline := time.Now().Add(15 * time.Second)
+	var last time.Time
+	stable := time.Now()
+	for time.Now().Before(deadline) && time.Since(stable) < 500*time.Millisecond {
+		var newest time.Time
+		filepath.Walk(w.dataDir(), func(_ string, fi os.FileInfo, err error) error {
+			if err == nil && fi.ModTime().After(newest) {
+				newest = fi.ModTime()
+			}
+			return nil
+		})
+		if !newest.Equal(last) {
+			last, stable = newest, time.Now()
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// writeRollouts puts the synthetic fixture's rollouts in the sessions tree.
+func (w *codexWorld) writeRollouts() {
 	day := filepath.Join(w.home, "sessions", "2026", "12", "12")
 	os.MkdirAll(day, 0o755)
 	names, _ := filepath.Glob(filepath.Join(codexFixture, "rollout-*.jsonl"))
@@ -31,7 +62,26 @@ func newCodexWorld(t *testing.T) *codexWorld {
 			w.transcript = filepath.Join(day, filepath.Base(n))
 		}
 	}
-	return w
+}
+
+// login enrolls the Codex device and waits for the backfill login starts.
+func (w *codexWorld) login() {
+	w.t.Helper()
+	before := time.Now()
+	if out, code := w.agent("et\n", "login", "--harness", "codex", "--server", w.url, "--token-stdin", "--email", "e@example.com"); code != 0 {
+		w.t.Fatalf("login exit %d: %s", code, out)
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		st, err := backfill.ReadStatus(w.dataDir())
+		if err == nil && st.StartedAt.After(before.Add(-time.Second)) && !st.FinishedAt.IsZero() {
+			return
+		}
+		if time.Now().After(deadline) {
+			w.t.Fatal("backfill after login did not finish")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 // env runs the agent as Codex runs a managed hook: no plugin variables, the
@@ -107,9 +157,8 @@ func (w *codexWorld) waitFor(n int) []map[string]any {
 // @spec: codex-adapter#hook-command-shape
 func TestCodexSessionLifecycle(t *testing.T) {
 	w := newCodexWorld(t)
-	if out, code := w.agent("et\n", "login", "--harness", "codex", "--server", w.url, "--token-stdin", "--email", "e@example.com"); code != 0 {
-		t.Fatalf("login exit %d: %s", code, out)
-	}
+	w.login()
+	w.writeRollouts()
 	w.hook("SessionStart", map[string]any{"source": "startup"})
 	if k := kinds(w.waitFor(1)); k != "opened" {
 		t.Fatalf("after SessionStart: %s", k)
@@ -132,5 +181,27 @@ func TestCodexSessionLifecycle(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(w.dataDir(), "device.json")); err != nil {
 		t.Fatalf("device not in the Codex data directory: %v", err)
+	}
+}
+
+// Sessions already on disk when the engineer enrolls are backfilled by the
+// detached backfill login starts: opened and turns, no close.
+// @spec: codex-adapter#backfill-after-login
+// @spec: codex-adapter#backfill-sessions
+func TestCodexBackfillAfterLogin(t *testing.T) {
+	w := newCodexWorld(t)
+	w.writeRollouts()
+	w.login()
+	got := w.recorded()
+	byID := map[string][]string{}
+	for _, e := range got {
+		id := e["session_id"].(string)
+		byID[id] = append(byID[id], strings.TrimPrefix(e["event_kind"].(string), "session."))
+	}
+	if k := strings.Join(byID[w.session], ","); k != "opened,turn,turn,turn,turn" {
+		t.Fatalf("backfilled %s", k)
+	}
+	if len(byID) != 2 {
+		t.Fatalf("sessions %v", byID)
 	}
 }

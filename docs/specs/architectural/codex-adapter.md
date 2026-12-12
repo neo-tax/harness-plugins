@@ -52,6 +52,14 @@ Researched against Codex 0.177.3's source (`openai/codex` at `rust-v0.177.3`) an
 - `no-version-branches`(built): The parser branches on what a rollout line records, never on the Codex version it names.
   - status-reason: internal/adapter/codex has no conditional on the Codex version; review keeps it that way, since no test can show a branch is absent
 
+### Backfill
+
+- `backfill-sessions`(tested): `neo-tax-agent backfill --harness codex` sends, through the shared backfill driver (`event-queue-and-backfill`), every Codex session whose main rollout no hook or earlier backfill has read: the main rollouts under `$CODEX_HOME/sessions` and `$CODEX_HOME/archived_sessions`, plain or compressed, newest first, each with its subagents' rollouts.
+- `backfill-main-rollouts-only`(tested): A backfill reads as a main rollout only a file named `rollout-<time>-<thread id>.jsonl` or `.jsonl.zst` whose `session_meta` names that thread id as both its `id` and its `session_id`. Any other file is skipped, so no file name a person chose reaches an event; subagent rollouts are read with their session's main rollout.
+- `backfill-opened-from-session-meta`(tested): A backfilled session's `session.opened` has `started_at` from its `session_meta` `timestamp`, `entrypoint` from its `originator`, `source` `fork` when it records `forked_from_id` and null otherwise, and `repo`, `branch`, and `head_sha` from its `git`; its turns carry the same `branch` and `head_sha`.
+- `backfill-no-close`(tested): A backfilled session gets no `session.closed`, since a rollout does not record when its session ended.
+- `backfill-after-login`(tested): `neo-tax-agent login --harness codex` starts a Codex backfill once the device is enrolled, and says beforehand that enrolling sends the sessions already on the machine.
+
 ### Packaging and fleet rollout
 
 - `one-data-dir`(tested): The agent's data directory for Codex is `$CODEX_HOME/plugins/data/neo-tax-neo-tax-plugins` (`CODEX_HOME` defaulting to `~/.codex`) unless `NEO_TAX_DATA_DIR` or `--data-dir` names another, whether the hooks come from the plugin or from an admin. The `CLAUDE_PLUGIN_DATA` Codex also sets for plugin hooks is ignored.

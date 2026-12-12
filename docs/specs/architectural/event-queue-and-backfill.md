@@ -57,6 +57,8 @@ Governs how the agent stores session events on disk between hooks, flushes them 
 
 ## Design Notes
 
+**One driver for every harness.** The backfill's lock, resume point, skipping of read sessions, waits, and batched flushes live in `internal/backfill`; an adapter supplies only its sessions on disk, newest first, and how to queue one. The Codex adapter's backfill (`codex-adapter#backfill-sessions`) runs through the same driver, with its own data directory and so its own `backfill.json`.
+
 Flushing on every hook rather than on a timer is what makes the no-daemon model work: a laptop that is offline for a week sends nothing, and the first hook after it reconnects drains the queue in batches of 500. The persisted backoff is what keeps that from turning into a retry on every turn while offline.
 
 Backfill runs newest first because the most recent work is what an engineer and an operator want to see land; retention bounds how far back it reaches, so no cutoff is needed.
