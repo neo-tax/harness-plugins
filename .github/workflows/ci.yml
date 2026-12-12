@@ -37,6 +37,23 @@ jobs:
             GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/neo-tax-agent ./cmd/fake-ingest
           done
 
+  # Only the telemetry helper's Windows path: the launcher under Git Bash,
+  # the .cmd shim run by cmd.exe, and the credential exchange behind it.
+  # The rest of the suite has not been made to run on Windows.
+  # @spec: test-and-release#windows-helper-path-in-ci
+  test_windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go test ./internal/telemetry/
+      - run: go test ./cmd/neo-tax-agent/ -run TestOtelHeadersCommand
+      - run: go test ./e2e/ -run TestWindows -v
+
   # @spec: test-and-release#plugin-validate-in-ci
   plugin_validate:
     runs-on: ubuntu-latest

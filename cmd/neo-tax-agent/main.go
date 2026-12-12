@@ -7,6 +7,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -27,6 +29,7 @@ import (
 	"github.com/neo-tax/harness-plugins/internal/agent"
 	"github.com/neo-tax/harness-plugins/internal/cursor"
 	"github.com/neo-tax/harness-plugins/internal/enroll"
+	"github.com/neo-tax/harness-plugins/internal/telemetry"
 )
 
 // Version is set at release time with -ldflags "-X main.Version=1.2.3", the
@@ -42,6 +45,8 @@ commands:
                backfill where it stopped (--restart resends every transcript)
   sessions     list recent sessions with their titles and whether they were
                reported; titles are shown here only and never sent
+  otel-headers print the headers a harness's OTLP exporter sends, with a
+               telemetry credential for this device (for otelHeadersHelper)
   version      print the agent version
 `
 
@@ -66,6 +71,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return backfill(args[1:], stdout, stderr)
 	case "sessions":
 		return sessions(args[1:], stdout, stderr)
+	case "otel-headers":
+		return otelHeaders(args[1:], stdout, stderr)
 	default:
 		fmt.Fprint(stderr, usage)
 		return 2
@@ -81,6 +88,88 @@ func dataDir(flagValue string) string {
 		return d
 	}
 	return os.Getenv("CLAUDE_PLUGIN_DATA")
+}
+
+// executableDataDir is the plugin data directory a binary the launcher
+// installed lives under (<data dir>/bin/neo-tax-agent-v<version>, or the
+// stable bin/neo-tax-agent link to it), or "" for a binary elsewhere. A
+// harness runs a telemetry headers helper outside any plugin hook, so no
+// plugin environment names the directory.
+func executableDataDir() string {
+	self, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(self); err == nil {
+		self = resolved
+	}
+	return launcherDataDir(self)
+}
+
+// launcherDataDir is the data directory for a binary at exe, with links
+// resolved, when it has the launcher's name and sits in a bin directory.
+// Any other bin, such as ~/go/bin or /opt/homebrew/bin, is not a plugin
+// data directory, and treating it as one would put agent.log beside it.
+//
+// @spec: claude-code-telemetry-export#stable-helper-path
+func launcherDataDir(exe string) string {
+	bin := filepath.Dir(exe)
+	if filepath.Base(bin) != "bin" || !strings.HasPrefix(filepath.Base(exe), "neo-tax-agent-v") {
+		return ""
+	}
+	return filepath.Dir(bin)
+}
+
+// otelHeaders prints the headers a harness's OTLP exporter sends, as one
+// JSON object, for Claude Code's otelHeadersHelper. On failure it prints
+// nothing and exits 1, so the harness exports nothing rather than sending
+// telemetry no device vouches for.
+//
+// @spec: claude-code-telemetry-export#otel-headers-command
+// @spec: claude-code-telemetry-export#stable-helper-path
+func otelHeaders(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("otel-headers", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	dir := fs.String("data-dir", "", "plugin data directory (default $CLAUDE_PLUGIN_DATA, else the one this binary is installed in)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	d := dataDir(*dir)
+	if d == "" {
+		d = executableDataDir()
+	}
+	if d == "" {
+		fmt.Fprintln(stderr, "neo-tax-agent: no plugin data directory; pass --data-dir")
+		return 1
+	}
+	// The harness waits on this command, so a hung server must not stall it.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	headers, err := telemetry.Headers(ctx, telemetry.Options{DataDir: d, HTTP: &http.Client{Timeout: 10 * time.Second}})
+	if err != nil {
+		reason := otelHeadersFailure(err)
+		agent.Logf(d, "otel-headers failed: %s", reason)
+		fmt.Fprintln(stderr, "neo-tax-agent:", reason)
+		return 1
+	}
+	b, err := json.Marshal(headers)
+	if err != nil {
+		return 1
+	}
+	stdout.Write(append(b, '\n'))
+	return 0
+}
+
+// otelHeadersFailure is the reason otel-headers failed, in words that carry
+// no path, key, or credential, for the log and the harness's warning.
+func otelHeadersFailure(err error) string {
+	switch {
+	case errors.Is(err, enroll.ErrNotEnrolled), errors.Is(err, telemetry.ErrNeedsEnrollment),
+		errors.Is(err, telemetry.ErrKeyRejected), errors.Is(err, telemetry.ErrUnavailable):
+		return err.Error()
+	default:
+		return "could not read this device's enrollment"
+	}
 }
 
 // hook handles one Claude Code hook. It always exits 0: a hook must never

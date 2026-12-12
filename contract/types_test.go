@@ -95,12 +95,41 @@ func TestSchemaFieldsCoverEveryKind(t *testing.T) {
 	}
 }
 
-// @spec: session-event-wire-contract#four-schema-documents
-func TestFourSchemaDocuments(t *testing.T) {
+// @spec: session-event-wire-contract#five-schema-documents
+func TestFiveSchemaDocuments(t *testing.T) {
 	names, _ := fs.Glob(contract.Schemas(), "*.schema.json")
-	want := []string{"enrollment.schema.json", "ingest-request.schema.json", "ingest-response.schema.json", "session-event.schema.json"}
+	want := []string{"enrollment.schema.json", "ingest-request.schema.json", "ingest-response.schema.json", "session-event.schema.json", "telemetry-credential.schema.json"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("schema documents %v", names)
+	}
+}
+
+// @spec: session-event-wire-contract#telemetry-credential-exchange
+func TestTelemetryCredentialShapes(t *testing.T) {
+	if err := contract.ValidateTelemetryCredentialRequest(marshal(t, contract.TelemetryCredentialRequest{ContractVersion: contract.Version})); err != nil {
+		t.Error(err)
+	}
+	resp := contract.TelemetryCredentialResponse{TelemetryCredential: "ntc_1", ExpiresAt: time.Date(2026, 12, 7, 17, 0, 0, 0, time.UTC)}
+	if err := contract.ValidateTelemetryCredentialResponse(marshal(t, resp)); err != nil {
+		t.Error(err)
+	}
+	// The server may add fields without breaking older agents.
+	extra := map[string]any{"telemetry_credential": "ntc_1", "expires_at": "2026-12-07T17:00:00Z", "credential_prefix": "ntc_"}
+	if err := contract.ValidateTelemetryCredentialResponse(marshal(t, extra)); err != nil {
+		t.Errorf("extra response field: %v", err)
+	}
+	for name, bad := range map[string]any{
+		"empty credential":   map[string]any{"telemetry_credential": "", "expires_at": "2026-12-07T17:00:00Z"},
+		"missing expiry":     map[string]any{"telemetry_credential": "ntc_1"},
+		"expiry not a time":  map[string]any{"telemetry_credential": "ntc_1", "expires_at": "in an hour"},
+		"missing credential": map[string]any{"expires_at": "2026-12-07T17:00:00Z"},
+	} {
+		if err := contract.ValidateTelemetryCredentialResponse(marshal(t, bad)); err == nil {
+			t.Errorf("%s: expected rejection", name)
+		}
+	}
+	if err := contract.ValidateTelemetryCredentialRequest(marshal(t, map[string]any{"contract_version": "1", "device_key": "k"})); err == nil {
+		t.Error("a device key in the body must be rejected; it travels as the bearer token")
 	}
 }
 

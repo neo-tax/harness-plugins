@@ -318,6 +318,15 @@ func (q *Queue) State() State {
 // NeedsEnrollment reports whether a 401 or 403 has stopped flushing.
 func (q *Queue) NeedsEnrollment() bool { return q.State().NeedsEnrollment }
 
+// MarkNeedsEnrollment stops flushing until the device enrolls again, as a
+// 401 or 403 from the ingest endpoint does. The telemetry credential
+// exchange calls it when the same device key is refused there.
+//
+// @spec: device-enrollment#rejected-key-stops-flushing
+func (q *Queue) MarkNeedsEnrollment() error {
+	return q.withState(func(st *State) error { st.NeedsEnrollment = true; return nil })
+}
+
 // Enrolled clears the re-enrollment flag and any backoff so the next hook
 // flushes.
 func (q *Queue) Enrolled() error {

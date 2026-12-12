@@ -4,7 +4,7 @@ Claude Code's managed settings can install the `neo-tax` plugin for every engine
 
 ## What to deploy
 
-The plugin and the telemetry are independent. Deploy either or both.
+Deploy the plugin alone, or the plugin and telemetry together: telemetry authenticates through the plugin, so it needs the plugin installed and enrolled.
 
 ```json
 {
@@ -16,6 +16,7 @@ The plugin and the telemetry are independent. Deploy either or both.
   },
   "enabledPlugins": { "neo-tax@neo-tax-plugins": true },
   "cleanupPeriodDays": 365,
+  "otelHeadersHelper": "\"$HOME/.claude/plugins/data/neo-tax-neo-tax-plugins/bin/neo-tax-agent\" otel-headers",
   "env": {
     "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
     "OTEL_LOGS_EXPORTER": "otlp",
@@ -23,15 +24,17 @@ The plugin and the telemetry are independent. Deploy either or both.
     "OTEL_EXPORTER_OTLP_ENDPOINT": "https://api.neo.tax/otlp",
     "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json",
     "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": "delta",
-    "OTEL_METRICS_INCLUDE_REPOSITORY": "true",
-    "OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Bearer REPLACE_WITH_INGEST_KEY"
+    "OTEL_METRICS_INCLUDE_REPOSITORY": "true"
   }
 }
 ```
 
 - **The plugin** is the `extraKnownMarketplaces` and `enabledPlugins` keys. Keep `autoUpdate: true`: Claude Code doesn't update third-party marketplaces by default, so without it each machine stays on the version it first installed. Updates move only when Neo.Tax publishes a release, since the marketplace pins each one to a tagged version.
 - **`cleanupPeriodDays` is optional.** Claude Code deletes local session transcripts older than this many days (30 by default). The plugin's backfill reads those transcripts to report sessions from before a machine enrolled, so a longer window gives it more history. It doesn't affect sessions reported after enrollment, and it can't bring back transcripts already deleted. Transcripts hold prompts and code in plain text on each engineer's machine, so keeping them for a year is a security decision for your team. Leave the line out to keep Claude Code's default.
-- **Telemetry** is the `env` block, which is also in [`managed-settings.json`](managed-settings.json). Replace `REPLACE_WITH_INGEST_KEY` with the ingest key Neo.Tax gives your organization. Keep the other values exactly as shown: Neo.Tax's endpoint expects OTLP/JSON and delta metrics.
+- **Telemetry** is `otelHeadersHelper` and the `env` block, both also in [`managed-settings.json`](managed-settings.json). Keep the values exactly as shown: Neo.Tax's endpoint expects OTLP/JSON and delta metrics. There's no key to paste. Claude Code runs `otelHeadersHelper` at startup and every 29 minutes. It runs the plugin's agent, which presents this machine's device key to Neo.Tax and hands Claude Code a short-lived credential for that device, so each machine's telemetry is attributed to the engineer who enrolled it.
+- **Telemetry needs the plugin, version 0.2.0 or later.** Earlier versions don't have the command `otelHeadersHelper` runs. A machine sends no telemetry until the engineer has run `/neo-tax:login`, and stops if you revoke its device in Neo.Tax.
+- **Windows machines need a different `otelHeadersHelper`:** `"otelHeadersHelper": "\"%USERPROFILE%\\.claude\\plugins\\data\\neo-tax-neo-tax-plugins\\bin\\neo-tax-agent.cmd\" otel-headers"`. The admin console holds one value for every machine. So if some engineers are on Windows, leave `otelHeadersHelper` out of the console and deliver it per platform through device management (Option 2). If the console carries your other settings, also set `"managedSourcesBehavior": "merge"` there, or the device-management value is ignored (see [If you use both](#if-you-use-both)).
+- **Engineers who set `CLAUDE_CONFIG_DIR`** keep the plugin's data under that directory instead of `~/.claude`, so the helper path above won't find it. Those machines need their own value, delivered through device management the same way.
 - **Content logging stays off.** Leave out `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_ASSISTANT_RESPONSES`, `OTEL_LOG_TOOL_DETAILS`, `OTEL_LOG_TOOL_CONTENT`, and `OTEL_LOG_RAW_API_BODIES`. Claude Code then redacts prompts, responses, and tool details before anything leaves the machine. [PRIVACY.md](../../PRIVACY.md#claude-codes-own-telemetry) lists what Neo.Tax keeps.
 
 Managed settings are strict JSON, so they can't carry comments. If your organization already has managed settings, merge these keys into them rather than replacing them.
@@ -69,7 +72,7 @@ Engineers can't override settings delivered this way. Server-managed settings ar
 
 By default, Claude Code applies only the highest-ranked admin source that sets any policy key. The admin console ranks above MDM, which ranks above `managed-settings.json`. The sources aren't merged. So if the console has any settings, `enabledPlugins` in a file on disk is ignored. The `env` block is the exception: it merges variable by variable across sources.
 
-Put the plugin keys in the source that already wins for your organization. Alternatively, set `"managedSourcesBehavior": "merge"` in that source to apply all of them.
+Put the plugin keys and `otelHeadersHelper` in the source that already wins for your organization. `otelHeadersHelper` is a policy key, not part of `env`, so it follows the same rule. Alternatively, set `"managedSourcesBehavior": "merge"` in that source to apply all of them.
 
 ## Cowork
 
@@ -82,7 +85,9 @@ The settings above cover Claude Code only. Cowork exports its own telemetry, whi
 | OTLP headers | `Authorization=Bearer REPLACE_WITH_INGEST_KEY` |
 | Resource attributes | leave empty |
 
-Cowork is essentially a wrapper around Claude Code: it runs Claude Code through the Claude Agent SDK. So its telemetry is Claude Code's own export, with the same events and attributes, kept by Neo.Tax as [PRIVACY.md](../../PRIVACY.md#claude-codes-own-telemetry) describes. The form has no setting to turn on content logging, so prompts and tool details stay redacted, as they are under the managed settings above. It also uses the same ingest key and endpoint. The console adds the endpoint's domain to Cowork's network egress allowlist automatically. Export needs Claude desktop 1.1.4173 or later.
+Replace `REPLACE_WITH_INGEST_KEY` with the ingest key Neo.Tax gives your organization. The form takes fixed headers only, so Cowork can't use the per-device credential Claude Code gets from the plugin. Its telemetry is attributed to your organization and to the Claude account on each record, not to an enrolled device.
+
+Cowork is essentially a wrapper around Claude Code: it runs Claude Code through the Claude Agent SDK. So its telemetry is Claude Code's own export, with the same events and attributes, kept by Neo.Tax as [PRIVACY.md](../../PRIVACY.md#claude-codes-own-telemetry) describes. The form has no setting to turn on content logging, so prompts and tool details stay redacted, as they are under the managed settings above. The console adds the endpoint's domain to Cowork's network egress allowlist automatically. Export needs Claude desktop 1.1.4173 or later.
 
 Like Claude Code's telemetry, Cowork's carries the email of the engineer's Claude account. The plugin and `/neo-tax:login` aren't involved: nothing needs to be installed or enrolled on engineers' machines for it.
 
@@ -94,16 +99,16 @@ Leave the **Office Agents** form empty for now. Neo.Tax doesn't accept its telem
 
 **Telemetry starts at the next launch.** Most managed settings reach running sessions within the hour, but exporter changes apply only when Claude Code next starts.
 
-**Enrollment is still manual.** The plugin installs everywhere, but each engineer runs `/neo-tax:login` once per machine with the enrollment token you circulate. Nothing is sent from a machine that hasn't enrolled.
+**Enrollment is still manual.** The plugin installs everywhere, but each engineer runs `/neo-tax:login` once per machine with the enrollment token you circulate. Nothing is sent from a machine that hasn't enrolled: neither the plugin's session metadata nor Claude Code's telemetry.
 
 ## Things to check before deploying
 
 - **`strictKnownMarketplaces`.** If you already restrict marketplaces with this key, add `{ "source": "github", "repo": "neo-tax/harness-plugins" }` to your list. If you don't use it, don't start: a list containing only our entry blocks every other marketplace, including Anthropic's.
 - **An existing telemetry exporter.** Claude Code exports to one endpoint. If you already send its telemetry somewhere (Datadog or your own collector), this `env` block would redirect it to Neo.Tax. Leave the block out and have your OpenTelemetry Collector forward a copy to Neo.Tax instead. Contact [support@neo.tax](mailto:support@neo.tax) to set that up.
-- **The ingest key lives on every machine.** Server-managed settings are cached on disk in `~/.claude/remote-settings.json`. The ingest key can only write telemetry to your organization in Neo.Tax and can be revoked, but treat it as visible to every engineer. A future version replaces it with a credential issued per device.
+- **Moving off an ingest key.** If an earlier version of these settings had you set `OTEL_EXPORTER_OTLP_HEADERS` with an ingest key, remove it when you add `otelHeadersHelper`. Once the new settings are everywhere, revoke the key in Neo.Tax, unless Cowork still uses it.
 
 ## Removing it
 
-Delete the `enabledPlugins` entry to uninstall the plugin, and the `env` block to stop telemetry. Engineers can then delete `~/.claude/plugins/data/neo-tax-neo-tax-plugins/` to remove the device key and any unsent events.
+Delete the `enabledPlugins` entry to uninstall the plugin, and `otelHeadersHelper` and the `env` block to stop telemetry. Engineers can then delete `~/.claude/plugins/data/neo-tax-neo-tax-plugins/` to remove the device key and any unsent events.
 
 Questions: [support@neo.tax](mailto:support@neo.tax).

@@ -63,4 +63,37 @@ if [ ! -x "$bin" ]; then
   mv -f "$tmp" "$bin"
 fi
 
+# A stable name for the current binary, which a telemetry headers helper
+# runs outside any hook (otelHeadersHelper), so the setting survives plugin
+# updates. It is replaced by a rename, so a helper running during an update
+# never finds it missing. On macOS and Linux it is a link,
+# bin/neo-tax-agent; on Windows, where a link needs Developer Mode or admin
+# and a running .exe cannot be replaced, it is bin/neo-tax-agent.cmd, a shim
+# that runs this version's binary beside it. cmd.exe re-reads a batch file
+# by byte offset after each command, so the line ends by exiting: a shim
+# renamed in while one is running, with a longer version, is never read
+# again. A bare "exit /b" under cmd /c reports 0 whatever the binary
+# returned, so the shim exits 0 on success and 1 on any failure, which is
+# all a headers helper's caller distinguishes.
+# @spec: claude-code-telemetry-export#stable-helper-path
+if [ "$os" = windows ]; then
+  shim="$cache/neo-tax-agent.cmd"
+  line="@\"%~dp0neo-tax-agent-v$version.exe\" %* && exit /b 0 || exit /b 1"
+  if [ "$(tr -d '\r' 2>/dev/null < "$shim")" != "$line" ]; then
+    tmpshim="$cache/.shim.$$"
+    if ! { printf '%s\r\n' "$line" > "$tmpshim" && mv -f "$tmpshim" "$shim"; } 2>/dev/null; then
+      rm -f "$tmpshim"
+    fi
+  fi
+else
+  link="$cache/neo-tax-agent"
+  target="neo-tax-agent-v$version"
+  if [ "$(readlink "$link" 2>/dev/null)" != "$target" ]; then
+    tmplink="$cache/.link.$$"
+    if ! { ln -sf "$target" "$tmplink" && mv -f "$tmplink" "$link"; } 2>/dev/null; then
+      rm -f "$tmplink"
+    fi
+  fi
+fi
+
 exec "$bin" "$@"

@@ -4,12 +4,13 @@ kind: architectural
 owner:
   - Firas Abuzaid
 created: 2026-10-24
-updated: 2026-11-17
-version: 7
+updated: 2026-12-09
+version: 8
 affects:
   - internal/queue/*.go
   - internal/enroll/*.go
   - internal/ingest/*.go
+  - internal/telemetry/*.go
   - internal/adapter/claudecode/account.go
   - cmd/neo-tax-agent/*.go
   - plugins/claude-code/skills/login/SKILL.md
@@ -55,7 +56,7 @@ Governs how a device obtains its device key: the enrollment token an admin mints
 - `email-confirmed-by-engineer`(tested): An interactive enrollment sends `email_confirmed_by` as `engineer`.
 - `key-storage-location`(tested): The device key and device id are stored in the harness-provided plugin data directory, readable only by the owning user.
 - `key-never-in-events`(tested): The device key never appears in a session event, a queue segment, a dead-letter file, or a log line.
-- `rejected-key-stops-flushing`(tested): When ingest returns 401 or 403, the agent marks the device as needing re-enrollment, keeps queuing events, and does not attempt another flush until enrollment succeeds.
+- `rejected-key-stops-flushing`(tested): When ingest returns 401 or 403 to an event flush or to a telemetry credential exchange (`claude-code-telemetry-export#otel-headers-command`), both of which present the device key, the agent marks the device as needing re-enrollment, keeps queuing events, and does not attempt another flush until enrollment succeeds.
 - `backfill-after-interactive-login`(tested): A successful interactive enrollment starts a backfill of existing transcripts immediately.
 - `managed-enrollment-deferred`(built): Managed delivery of the enrollment token (a file placed by device management or an environment variable, enrolling silently at the first session start with `email_confirmed_by` as `auto` and a random delay before backfill) is not part of v0.1.
   - status-reason: intentionally absent; the agent has no code path that reads an enrollment token from a file or the environment
