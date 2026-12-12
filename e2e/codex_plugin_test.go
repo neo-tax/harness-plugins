@@ -164,7 +164,8 @@ func TestCodexLauncher(t *testing.T) {
 	os.Remove(filepath.Join(root, ".claude-plugin"))
 	home := t.TempDir()
 	cmd := exec.Command(launcher, "hook", "--harness", "codex", "Stop")
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "CODEX_HOME=" + home, "CLAUDE_PLUGIN_DATA=" + t.TempDir()}
+	// A harness inherited from a parent process never overrides the manifest.
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "CODEX_HOME=" + home, "CLAUDE_PLUGIN_DATA=" + t.TempDir(), "NEO_TAX_HARNESS=claude-code"}
 	cmd.Stdin = strings.NewReader("{}")
 	out, err := cmd.Output()
 	data := filepath.Join(home, "plugins/data/neo-tax-neo-tax-plugins")
@@ -173,5 +174,23 @@ func TestCodexLauncher(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(data, "bin/neo-tax-agent-v9.9.9")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The Claude Code plugin's launcher runs the agent for Claude Code even
+// when a Codex session it was started from set NEO_TAX_HARNESS.
+// @spec: codex-adapter#launcher-detects-harness
+func TestClaudeCodeLauncherIgnoresInheritedHarness(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the launcher is a POSIX shell script")
+	}
+	rel := &fakeRelease{asset: []byte("#!/bin/sh\necho \"harness=$NEO_TAX_HARNESS\"\n"), sums: func(n, s string) string { return s + "  " + n + "\n" }}
+	srv := httptest.NewServer(rel)
+	defer srv.Close()
+	launcher := installLauncher(t, srv.URL)
+	cmd := exec.Command(launcher, "version")
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "CLAUDE_PLUGIN_DATA=" + t.TempDir(), "NEO_TAX_HARNESS=codex"}
+	if out, err := cmd.Output(); err != nil || strings.TrimSpace(string(out)) != "harness=claude-code" {
+		t.Fatalf("out %q err %v", out, err)
 	}
 }
