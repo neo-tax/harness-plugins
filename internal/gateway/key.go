@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gofrs/flock"
+
 	"github.com/neo-tax/harness-plugins/internal/enroll"
 	"github.com/neo-tax/harness-plugins/internal/ingest"
 	"github.com/neo-tax/harness-plugins/internal/queue"
@@ -37,6 +39,9 @@ var (
 
 // supersededPolls is how many times, a supersededPoll apart, a request
 // answered 409 looks for the key the overlapping request caches.
+// lockFile serializes gateway-key runs on one device.
+const lockFile = "gateway-key.lock"
+
 const (
 	supersededPolls = 10
 	supersededPoll  = 300 * time.Millisecond
@@ -76,6 +81,16 @@ func Key(ctx context.Context, o Options) (string, error) {
 	if q.NeedsEnrollment() {
 		return "", ErrNeedsEnrollment
 	}
+	// One run at a time from here, so a run that starts while another is
+	// fetching reads the key that one caches instead of fetching its own,
+	// which would make Neo.Tax delete the first.
+	// @spec: managed-gateway-key#one-fetch-at-a-time
+	lock := flock.New(filepath.Join(o.DataDir, lockFile))
+	locked, err := lock.TryLockContext(ctx, 50*time.Millisecond)
+	if err != nil || !locked {
+		return "", fmt.Errorf("%w: another gateway-key run held its lock too long", ErrUnavailable)
+	}
+	defer lock.Unlock()
 	stale, ok := load(o.DataDir)
 	if ok && !rejectedByOpenRouter(ctx, o.HTTP, stale) {
 		return stale.GatewayKey, nil

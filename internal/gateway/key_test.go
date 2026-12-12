@@ -280,3 +280,38 @@ func TestLoginDeletesCache(t *testing.T) {
 		t.Fatalf("cache survived a new login: %v", err)
 	}
 }
+
+// Two Claude Code sessions starting at once share one fetch: the second
+// waits for the first and takes the key it cached, so neither is handed a
+// key Neo.Tax has already replaced.
+// @spec: managed-gateway-key#one-fetch-at-a-time
+func TestConcurrentRunsShareOneFetch(t *testing.T) {
+	f := newFixture(t)
+	f.enroll()
+	const runs = 4
+	keys := make(chan string, runs)
+	errs := make(chan error, runs)
+	for range runs {
+		go func() {
+			k, err := f.key()
+			keys <- k
+			errs <- err
+		}()
+	}
+	var first string
+	for range runs {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+		k := <-keys
+		if first == "" {
+			first = k
+		}
+		if k != first {
+			t.Errorf("runs printed different keys")
+		}
+	}
+	if n := f.fake.IssuedGatewayKeys(); n != 1 {
+		t.Errorf("issued %d keys, want 1", n)
+	}
+}
