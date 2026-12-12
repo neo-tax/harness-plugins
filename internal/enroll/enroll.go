@@ -110,11 +110,17 @@ func save(dataDir string, d Device) error {
 
 // Options configures one login.
 type Options struct {
-	DataDir        string
-	Server         string // enrollment base URL; DefaultServer when empty
-	Token          string
-	Email          string
-	Harness        string
+	DataDir string
+	Server  string // enrollment base URL; DefaultServer when empty
+	Token   string
+	Email   string
+	Harness string
+	// HarnessName is the harness as engineers know it, for messages;
+	// "Claude Code" when empty.
+	HarnessName string
+	// Retry is how the engineer logs in again, as it completes "Run ...
+	// again"; Claude Code's login skill when empty.
+	Retry          string
 	HarnessVersion string
 	AgentVersion   string
 	// AccountEmail returns the email in the harness's own account file, or
@@ -150,6 +156,12 @@ type Options struct {
 // @spec: device-enrollment#enrollment-is-the-only-way-to-get-a-key
 // @spec: device-enrollment#token-never-in-conversation
 func Login(ctx context.Context, o Options) error {
+	if o.HarnessName == "" {
+		o.HarnessName = "Claude Code"
+	}
+	if o.Retry == "" {
+		o.Retry = "/neo-tax:login in Claude Code"
+	}
 	if o.Out == nil {
 		o.Out = io.Discard
 	}

@@ -67,7 +67,7 @@ func TestLoginWithoutTerminalUsesTheBrowserForm(t *testing.T) {
 	if code := run([]string{"login", "--data-dir", dir, "--server", srv.URL}, strings.NewReader("t\n"), &out, &errOut); code != 0 {
 		t.Fatalf("exit %d: %s%s", code, out.String(), errOut.String())
 	}
-	if !strings.Contains(out.String(), " login --data-dir ") || !strings.Contains(out.String(), " --server "+srv.URL) {
+	if !strings.Contains(out.String(), " login --harness claude-code --data-dir ") || !strings.Contains(out.String(), " --server "+srv.URL) {
 		t.Errorf("no terminal command for this server:\n%s", out.String())
 	}
 	if d, err := enroll.Load(dir); err != nil || d.Email != "e@example.com" {
@@ -294,5 +294,66 @@ func TestCodexLogin(t *testing.T) {
 	said := backfillNotice("codex")
 	if !strings.Contains(said, "every Codex session already on this machine") || strings.Contains(said, "pull requests") || !strings.Contains(said, "never sent") {
 		t.Fatalf("notice %q", said)
+	}
+}
+
+// On a device that has not enrolled, the Codex SessionStart hook prints the
+// enrollment reminder, naming this binary's login command, and still hands
+// off; other hooks print nothing.
+// @spec: codex-adapter#enrollment-without-plugin
+func TestCodexSessionStartRemindsToEnroll(t *testing.T) {
+	t.Setenv("CODEX_HOME", t.TempDir())
+	t.Setenv("NEO_TAX_DATA_DIR", "")
+	var handedOff []string
+	orig := startHook
+	startHook = func(_, _, name string, _ []byte) error { handedOff = append(handedOff, name); return nil }
+	t.Cleanup(func() { startHook = orig })
+	in := `{"session_id":"s1","transcript_path":"/r.jsonl","cwd":"/w","hook_event_name":"SessionStart","source":"startup"}`
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"hook", "--harness", "codex", "Stop"}, strings.NewReader(in), &stdout, &stderr); code != 0 || stdout.Len() != 0 {
+		t.Fatalf("Stop: exit %d stdout %q", code, stdout.String())
+	}
+	if code := run([]string{"hook", "--harness", "codex", "SessionStart"}, strings.NewReader(in), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	var out struct{ SystemMessage string }
+	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil || !strings.Contains(out.SystemMessage, " login --harness codex") {
+		t.Fatalf("stdout %q: %v", stdout.String(), err)
+	}
+	if strings.Join(handedOff, ",") != "Stop,SessionStart" {
+		t.Fatalf("handed off %v", handedOff)
+	}
+	stdout.Reset()
+	run([]string{"hook", "--harness", "codex", "SessionStart"}, strings.NewReader(in), &stdout, &stderr)
+	if stdout.Len() != 0 {
+		t.Fatalf("reminded twice: %q", stdout.String())
+	}
+}
+
+// The login command a Codex engineer is told to run in a terminal enrolls
+// for Codex, not Claude Code.
+// @spec: codex-adapter#enrollment-without-plugin
+func TestCodexTerminalCommand(t *testing.T) {
+	if c := terminalCommand("codex", "/d", ""); !strings.Contains(c, " login --harness codex --data-dir /d") {
+		t.Fatalf("%q", c)
+	}
+	if c := terminalCommand("claude-code", "/d", ""); !strings.Contains(c, " login --harness claude-code --data-dir /d") {
+		t.Fatalf("%q", c)
+	}
+}
+
+// A Codex backfill on a device that has not enrolled names the command that
+// enrolls it, which works with or without the plugin.
+// @spec: codex-adapter#enrollment-without-plugin
+func TestCodexBackfillBeforeEnrollingNamesLogin(t *testing.T) {
+	t.Setenv("CODEX_HOME", t.TempDir())
+	t.Setenv("NEO_TAX_DATA_DIR", "")
+	var out, errOut bytes.Buffer
+	if code := run([]string{"backfill", "--harness", "codex"}, strings.NewReader(""), &out, &errOut); code != 1 {
+		t.Fatalf("exit %d", code)
+	}
+	if s := errOut.String(); !strings.Contains(s, " login --harness codex") || strings.Contains(s, "neo-tax:login") {
+		t.Fatalf("stderr %q", s)
 	}
 }

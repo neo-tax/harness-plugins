@@ -1,0 +1,41 @@
+{
+  "description": "Neo.Tax: reports Codex session metadata. See https://github.com/neo-tax/harness-plugins/tree/main/deploy/codex",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/local/bin/neo-tax-agent hook --harness codex SessionStart",
+            "commandWindows": "\"C:\\Program Files\\Neo.Tax\\neo-tax-agent.exe\" hook --harness codex SessionStart",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/local/bin/neo-tax-agent hook --harness codex Stop",
+            "commandWindows": "\"C:\\Program Files\\Neo.Tax\\neo-tax-agent.exe\" hook --harness codex Stop",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/local/bin/neo-tax-agent hook --harness codex SessionEnd",
+            "commandWindows": "\"C:\\Program Files\\Neo.Tax\\neo-tax-agent.exe\" hook --harness codex SessionEnd",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}

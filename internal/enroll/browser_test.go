@@ -556,3 +556,22 @@ func TestNoticeShownBeforeEnrolling(t *testing.T) {
 		t.Fatalf("notice not before the prompts:\n%s", f.out.String())
 	}
 }
+
+// A login for another harness names that harness and its own way to log in
+// again, on the form and when the form expires, never Claude Code's.
+// @spec: codex-adapter#enrollment-without-plugin
+func TestBrowserFormNamesTheHarness(t *testing.T) {
+	f := newFixture(t)
+	f.harnessName, f.retry = "Codex", "`neo-tax-agent login --harness codex` in a terminal"
+	u, done := f.browserLogin(t, 300*time.Millisecond, nil)
+	_, page := get(t, u)
+	if !strings.Contains(page, "your Codex conversation") || strings.Contains(page, "Claude Code") {
+		t.Fatalf("form:\n%s", page)
+	}
+	if err := wait(t, done); !errors.Is(err, enroll.ErrLoginNotCompleted) {
+		t.Fatal(err)
+	}
+	if out := f.out.String(); !strings.Contains(out, "run `neo-tax-agent login --harness codex` in a terminal again") || strings.Contains(out, "neo-tax:login") {
+		t.Fatalf("out %q", out)
+	}
+}
