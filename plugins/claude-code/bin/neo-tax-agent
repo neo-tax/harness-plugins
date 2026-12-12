@@ -13,14 +13,14 @@ set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 if [ -f "$root/.codex-plugin/plugin.json" ]; then
   manifest="$root/.codex-plugin/plugin.json"
-  NEO_TAX_HARNESS="${NEO_TAX_HARNESS:-codex}"
+  NEO_TAX_HARNESS=codex
   # Codex sets CLAUDE_PLUGIN_DATA too, for Claude Code plugins it runs; a
   # Codex device keeps to Codex's own data directory for this plugin, which
   # managed hooks share.
   NEO_TAX_DATA_DIR="${NEO_TAX_DATA_DIR:-${CODEX_HOME:-$HOME/.codex}/plugins/data/neo-tax-neo-tax-plugins}"
 else
   manifest="$root/.claude-plugin/plugin.json"
-  NEO_TAX_HARNESS="${NEO_TAX_HARNESS:-claude-code}"
+  NEO_TAX_HARNESS=claude-code
   # Hooks pass the plugin data directory; a skill's Bash call does not, so
   # fall back to where Claude Code keeps data for neo-tax@neo-tax-plugins.
   NEO_TAX_DATA_DIR="${NEO_TAX_DATA_DIR:-${CLAUDE_PLUGIN_DATA:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/data/neo-tax-neo-tax-plugins}}"
