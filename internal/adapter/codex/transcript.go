@@ -417,8 +417,10 @@ func subagentRollouts(mainPath, sessionID string) []subagent {
 
 // meta is the session_meta a rollout opens with.
 type meta struct {
-	ID        string `json:"id"`
-	SessionID string `json:"session_id"`
+	ID         string `json:"id"`
+	SessionID  string `json:"session_id"`
+	CLIVersion string `json:"cli_version"`
+	Originator string `json:"originator"`
 }
 
 // readMeta reads a rollout's first line, its session_meta. Codex fills a
