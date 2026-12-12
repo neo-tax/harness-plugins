@@ -73,7 +73,7 @@ From inside Claude Code:
 
 ### One engineer, in Codex
 
-From a terminal:
+Once a release includes the Codex plugin, install it from a terminal. The `v0.2.0` tag predates the Codex plugin. To try this checkout, use the [local Codex install](CONTRIBUTING.md#trying-codex-locally).
 
 ```
 codex plugin marketplace add neo-tax/harness-plugins
