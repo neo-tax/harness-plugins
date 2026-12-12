@@ -4,7 +4,7 @@ kind: architectural
 owner:
   - Firas Abuzaid
 created: 2026-10-24
-updated: 2026-12-07
+updated: 2026-12-11
 version: 15
 affects:
   - contract/*.schema.json
@@ -64,7 +64,7 @@ The plugin's ingest endpoint is one of Neo.Tax's two entry points into the sessi
   - status-reason: the enrollment schema's response requires exactly these; TestEnrollmentAndIngestShapes proves only that a Go response with them validates, and no test compares the schema to this list
 - `email-confirmed-by-values`(tested): `email_confirmed_by` is one of `engineer` or `auto`.
 - `telemetry-credential-exchange`(tested): A device trades its device key, sent as the bearer token, for a telemetry credential by posting `contract_version` alone to `{ingest_base_url}/v1/telemetry-credentials`; a successful response carries `telemetry_credential` and `expires_at` and may carry other fields, and a 401 or 403 means the device key was refused, as on `/v1/events`. It is the agent's side of platform-new's `otlp-ingest#telemetry-credential-exchange`.
-  - status-reason: contract/telemetry-credential.schema.json and `(*ingest.Client).TelemetryCredential`, tested in contract/types_test.go and internal/telemetry/credential_test.go against the fake ingest server; the server in platform-new #5743, still open, answers this shape and ignores the body, and does not yet vendor this schema (`platform-vendors-pinned-copy`)
+  - status-reason: contract/telemetry-credential.schema.json and `(*ingest.Client).TelemetryCredential`, tested in contract/types_test.go and internal/telemetry/credential_test.go against the fake ingest server; the server in platform-new #5743, merged and deployed, answers this shape and ignores the body, and does not yet vendor this schema (`platform-vendors-pinned-copy`)
 - `auth-errors-are-distinct`(built): The server distinguishes an invalid or revoked device key (401), a device key that is valid but not permitted to ingest (403), and a schema failure (422) by status code, because the agent reacts to each differently.
   - status-reason: unmerged: built in platform-new #5601, which is still open, in projects/server/src/harness-ingest/harness-ingest.controller.ts; 401 and 422 are tested, 403 is reserved because a device has no state between live and revoked
 - `platform-vendors-pinned-copy`(approved): Neo.Tax's server validates incoming requests against a vendored copy of these schemas, and a CI check in that repository fails when the copy differs from the tagged release it pins.
