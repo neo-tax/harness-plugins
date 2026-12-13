@@ -93,6 +93,13 @@ func mapUsage(u *tokenUsage, tier string) contract.Usage {
 	if tier != "" {
 		out.ServiceTier = &tier
 	}
+	// Codex's fast mode is OpenAI's priority tier, which OpenAI bills at its
+	// fast rates; Codex writes it as either name.
+	// @spec: codex-adapter#fast-mode-speed
+	if tier == "fast" || tier == "priority" {
+		fast := "fast"
+		out.Speed = &fast
+	}
 	return out
 }
 

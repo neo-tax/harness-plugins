@@ -5,7 +5,7 @@ owner:
   - Firas Abuzaid
 created: 2026-12-12
 updated: 2026-12-12
-version: 4
+version: 5
 affects:
   - CONTEXT.md
   - internal/adapter/*.go
@@ -47,8 +47,10 @@ Researched against Codex 0.177.3's source (`openai/codex` at `rust-v0.177.3`) an
 
 - `turn-per-usage-record`(tested): Each `token_usage_record` line produces one turn, whose `message_id` is the line's `response_id` unchanged (OpenAI's `resp_…`) and whose `request_id` is null.
 - `copied-records-skipped`(tested): A `token_usage_record` whose `thread_id` is not the rollout's own thread id (its first line's `session_meta` `id`, or the thread id its file name ends with when that line is unreadable) was copied from another thread and produces no turn; a `compacted` line's `latest_token_usage_record` is a copy too and never produces one.
-- `usage-mapping`(tested): A turn's `usage` has `cache_read` from `cached_input_tokens`, `cache_write_5m` from `cache_write_input_tokens`, `input` as `input_tokens` less both of those (never below zero), `output` from `output_tokens`, which includes reasoning tokens, `cache_write_1h` zero, `speed` null, and `source` as `transcript`.
+- `usage-mapping`(tested): A turn's `usage` has `cache_read` from `cached_input_tokens`, `cache_write_5m` from `cache_write_input_tokens`, `input` as `input_tokens` less both of those (never below zero), `output` from `output_tokens`, which includes reasoning tokens, `cache_write_1h` zero, and `source` as `transcript`.
 - `service-tier-from-settings`(tested): A turn's `service_tier` is the `service_tier` of the latest `thread_settings_applied` line before its record, as reported (`default`, `priority`, or `flex`), or null when there is no such line or it names no tier (each line is a snapshot of every setting, so one without a tier means the thread has none).
+- `fast-mode-speed`(tested): A turn's `speed` is `fast` when its `service_tier` is `fast` or `priority`, and null otherwise, so the server prices fast-mode turns at the model's fast rates.
+  - status-reason: `mapUsage` in transcript.go; the synthetic fixture has a `priority` turn and a `fast` subagent turn.
 - `model-per-turn`(tested): A turn's `model` is the record's own `model` when it has one, else the `model` of the latest `turn_context` line before the record.
 - `branch-per-turn`(tested): A turn's `branch` and `head_sha` are those read from the working directory at hook time, since a rollout records git state only when the session starts.
 - `rollout-version-recorded`(tested): The `harness_version` on a turn is the `cli_version` that the first line of the rollout it was read from, its own `session_meta`, records, and on a session's `session.opened` and `session.closed` that of its main rollout.
@@ -89,7 +91,7 @@ Codex is the closest harness to Claude Code: the same hook model and payload bas
 
 **One turn per `token_usage_record`.** Codex writes a `token_usage_record` per Responses API call, compaction calls included, carrying the response id, the turn id, and that call's usage. The response id is the call id the server joins telemetry on, so it is the `message_id`. The rollout has no request id. `event_msg` `token_count` lines carry running totals for the UI and are not read: they repeat on rate-limit updates and carry no id. Codex 0.147 and earlier wrote only `token_count`, so their sessions report no turns (`Risks`).
 
-**Usage mapping.** OpenAI's `input_tokens` includes cached input, where the contract's `input` (from Anthropic's shape) does not, so cached reads and cache writes are subtracted out. `cached_input_tokens` is a cache read. OpenAI has no five-minute or one-hour cache TTL; its only cache write is reported in `cache_write_5m`, as Claude Code's unsplit writes are. Reasoning tokens stay inside `output`: OpenAI bills them as output, so pricing needs no new field, and no contract change is needed for Codex at all. `speed` is null because Codex's fast mode is the `priority` service tier, which `service_tier` already carries.
+**Usage mapping.** OpenAI's `input_tokens` includes cached input, where the contract's `input` (from Anthropic's shape) does not, so cached reads and cache writes are subtracted out. `cached_input_tokens` is a cache read. OpenAI has no five-minute or one-hour cache TTL; its only cache write is reported in `cache_write_5m`, as Claude Code's unsplit writes are. Reasoning tokens stay inside `output`: OpenAI bills them as output, so pricing needs no new field, and no contract change is needed for Codex at all. Codex's fast mode is OpenAI's `priority` service tier, which OpenAI renamed fast mode and bills at its fast rates, so a turn on it has `speed` `fast` as Claude Code's fast-mode turns do; Codex writes the tier as `priority` or `fast`. Other turns have `speed` null, which the server prices at standard rates; a `flex` turn is billed at about half that, so its list-price cost is an upper bound.
 
 **Service tier and model.** No tier field rides on the record or on `turn_context`; Codex writes it on `thread_settings_applied` when a turn's settings change, so each record takes the latest one before it. Codex 0.177 records the model on each record; earlier versions only on `turn_context`. Both are remembered on the rollout's cursor, since a hook reads from the middle of the file.
 
