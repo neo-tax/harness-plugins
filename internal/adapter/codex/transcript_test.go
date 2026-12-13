@@ -145,7 +145,7 @@ func compare(t *testing.T, got, want []map[string]any) {
 // @spec: codex-adapter#copied-records-skipped
 // @spec: codex-adapter#usage-mapping
 // @spec: codex-adapter#service-tier-from-settings
-// @spec: codex-adapter#fast-mode-speed
+// @spec: codex-adapter#tier-speed
 // @spec: codex-adapter#model-per-turn
 // @spec: codex-adapter#branch-per-turn
 // @spec: codex-adapter#rollout-version-recorded
