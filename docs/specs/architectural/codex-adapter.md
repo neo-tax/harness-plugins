@@ -14,6 +14,12 @@ affects:
   - cmd/anonymize-transcript/main.go
   - cmd/neo-tax-agent/main.go
   - e2e/codex_test.go
+  - e2e/codex_plugin_test.go
+  - plugins/codex/**
+  - plugins/claude-code/bin/neo-tax-agent
+  - .agents/plugins/marketplace.json
+  - internal/release/release.go
+  - README.md
 ---
 
 # Codex adapter
@@ -63,9 +69,9 @@ Researched against Codex 0.177.3's source (`openai/codex` at `rust-v0.177.3`) an
 ### Packaging and fleet rollout
 
 - `one-data-dir`(tested): The agent's data directory for Codex is `$CODEX_HOME/plugins/data/neo-tax-neo-tax-plugins` (`CODEX_HOME` defaulting to `~/.codex`) unless `NEO_TAX_DATA_DIR` or `--data-dir` names another, whether the hooks come from the plugin or from an admin. The `CLAUDE_PLUGIN_DATA` Codex also sets for plugin hooks is ignored.
-- `codex-plugin`(approved): `plugins/codex` is a Codex plugin named `neo-tax`: a `.codex-plugin/plugin.json` manifest, `hooks/hooks.json`, the `login` and `backfill` skills, and the same launcher as the Claude Code plugin.
-- `launcher-detects-harness`(approved): The launcher reads its version from whichever manifest its plugin has, and in a plugin with a `.codex-plugin` manifest it runs the agent for Codex.
-- `codex-marketplace`(approved): `.agents/plugins/marketplace.json` names the marketplace `neo-tax-plugins` and lists `neo-tax` with a `git-subdir` source of this repository's `plugins/codex` at the release tag. Codex reads it before `.claude-plugin/marketplace.json`, which keeps listing the Claude Code plugin.
+- `codex-plugin`(tested): `plugins/codex` is a Codex plugin named `neo-tax`: a `.codex-plugin/plugin.json` manifest, `hooks/hooks.json`, the `login` and `backfill` skills, and the same launcher as the Claude Code plugin.
+- `launcher-detects-harness`(tested): The launcher reads its version from whichever manifest its plugin has, and in a plugin with a `.codex-plugin` manifest it runs the agent for Codex. It says so by setting `NEO_TAX_HARNESS`, which the agent reads when no `--harness` is given (the Claude Code plugin's hooks pass none), and always sets it from the manifest, never keeping one inherited from a parent process.
+- `codex-marketplace`(tested): `.agents/plugins/marketplace.json` names the marketplace `neo-tax-plugins` and lists `neo-tax` with a `git-subdir` source of this repository's `plugins/codex` at the release tag. Codex reads it before `.claude-plugin/marketplace.json`, which keeps listing the Claude Code plugin.
 - `managed-hooks-files`(approved): `deploy/codex` holds the `requirements.toml` hooks block and the `/etc/codex/hooks.json` an admin deploys, which run the agent at an absolute path with the same hooks and arguments as the plugin.
 - `enrollment-without-plugin`(approved): An engineer whose hooks an admin deployed enrolls by running `neo-tax-agent login --harness codex`. Until the device is enrolled, `SessionStart` shows the engineer a message naming that command, at most once a day.
 
@@ -101,6 +107,8 @@ Codex is the closest harness to Claude Code: the same hook model and payload bas
 
 ## Risks
 
+- **The Codex plugin does not run on Windows.** Codex runs a hook command through PowerShell or cmd on Windows, where the shell launcher cannot run, so each hook fails visibly. Windows engineers get the managed hooks, which run the agent's `.exe` directly.
+- **The first hook of a new plugin version downloads the agent inside a synchronous hook.** The download is bounded at 15 seconds per file, more than the 10 seconds Codex gives the hook, so on a slow network the first hook times out and the next one downloads again. Nothing is lost: the rollout's tail waits for the next hook that runs.
 - **The rollout format changes.** OpenAI's hooks documentation says the transcript format "isn't a stable interface". If `token_usage_record` is renamed or dropped, sessions report opens and closes but no turns. Mitigated by fixtures per Codex version and the server's turn rate per harness version; Codex's OTLP export (AIT-51) is the fallback source.
 - **Codex 0.147 and earlier report no turns.** They wrote usage only as `token_count` lines, which carry no response id. A backfill of such old sessions opens them with no usage. Accepted: on the machine studied, 3 of 1,467 rollouts were affected.
 - **`input` assumes cache writes are inside `input_tokens`.** Every record studied had `cache_write_input_tokens` zero, so the assumption is untested. If OpenAI reports cache writes on top of `input_tokens`, `input` is understated by that amount.

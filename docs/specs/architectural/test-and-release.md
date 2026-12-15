@@ -4,8 +4,8 @@ kind: architectural
 owner:
   - Firas Abuzaid
 created: 2026-10-24
-updated: 2026-12-07
-version: 9
+updated: 2026-12-12
+version: 10
 affects:
   - internal/fakeingest/*.go
   - .github/workflows/ci.yml
@@ -21,7 +21,9 @@ affects:
   - scripts/smoke-test.sh
   - internal/specs/*.go
   - .claude-plugin/marketplace.json
+  - .agents/plugins/marketplace.json
   - plugins/claude-code/bin/neo-tax-agent
+  - plugins/codex/bin/neo-tax-agent
   - .github/workflows/claude_code_review.yml
   - .github/dependabot.yml
 ---
@@ -41,7 +43,7 @@ Governs how the agent and plugins are tested, how a release is cut, and what art
 - `fake-ingest-fault-modes`(tested): The fake ingest server can be instructed to return a schema rejection, an authentication rejection, a server error, or to stall, so the queue's failure paths are tested end to end.
 - `spec-traceability-check`(built): A Go test checks the specs against the code: a requirement marked `tested` has a test carrying its `@spec` tag, one marked `built` has a status-reason, every `@spec` tag names a requirement that exists, and every `affects` glob matches a file. The check is textual. A `tested` line passes when any Go test file or `scripts/*-test.sh` contains the tag anywhere, comments included, so whether that test exercises the requirement is left to review; and a requirement line whose status is misspelled is not recognized as a requirement, so it is skipped rather than failed.
   - status-reason: TestStatusesAreHonest, TestTagsResolve, and TestAffectsGlobsMatch in internal/specs/specs_test.go; they carry no tag for this line
-- `plugin-validate-in-ci`(built): CI runs the harness's plugin validation command against the marketplace manifest and every plugin directory, and main's ruleset requires that job to pass.
+- `plugin-validate-in-ci`(built): CI runs Claude Code's plugin validation command against the marketplace manifest and every Claude Code plugin directory (one with a `.claude-plugin` manifest), and main's ruleset requires that job to pass. Codex has no validation command; `e2e/codex_plugin_test.go` checks the Codex plugin and marketplace instead (`codex-adapter#codex-plugin`).
   - status-reason: a CI job (plugin_validate in .github/workflows/ci.yml) and a repository ruleset; neither is a Go test
 - `windows-helper-path-in-ci`(tested): CI runs, on a Windows runner, the telemetry credential tests, the `otel-headers` command test, and an end-to-end test in which Git Bash runs the launcher against a fake release serving the real agent binary and `cmd.exe` then runs the `.cmd` shim it wrote, so `claude-code-telemetry-export#stable-helper-path` is exercised on Windows. The rest of the suite does not run on Windows.
   - status-reason: the `test_windows` job in .github/workflows/ci.yml; TestWindowsLauncherShimServesOtelHeaders in e2e/launcher_windows_test.go
@@ -65,12 +67,12 @@ Governs how the agent and plugins are tested, how a release is cut, and what art
 - `launcher-download-verified`(tested): The launcher downloads the binary named for the plugin's version and the machine's platform, runs it only when its SHA-256 matches the release's `checksums.txt`, and caches it for later runs. When the download or the check fails it runs nothing, caches nothing, and exits 0.
 - `fleet-install-before-rollout`(built): After publish, the release workflow installs the plugin the way a fleet does: the tagged commit's marketplace, its `git-subdir` source fetched from GitHub at the tag, and the launcher downloading and verifying the released binary. It enrolls against the fake ingest server and, when an API key is present, runs one prompt. main is fast-forwarded to the release only if this succeeds.
   - status-reason: the release workflow's fleet_install job runs scripts/smoke-test.sh with SMOKE_RELEASE_TAG, and scripts/finish-release.sh refuses to fast-forward unless that workflow run succeeded; no release has run this way yet
-- `release-bumps-version`(tested): The prepare script moves every released `plugin.json`, the stable marketplace's versions and source refs, and from v1.0 the latest channel marketplace's versions, to the next major, minor, or patch version in one commit, `Version bump to X.Y.Z`, on a `release/vX.Y.Z` branch off main's tip. The next version follows the newer of the manifests' version and the newest release tag, so a release that was never rolled out is not cut again. It pushes the branch together with an annotated tag of the same message in one atomic push.
+- `release-bumps-version`(tested): The prepare script moves every released `plugin.json`, each stable marketplace's versions and source refs (`.claude-plugin/marketplace.json`, and `.agents/plugins/marketplace.json` for Codex), and from v1.0 the latest channel marketplace's versions, to the next major, minor, or patch version in one commit, `Version bump to X.Y.Z`, on a `release/vX.Y.Z` branch off main's tip. The next version follows the newer of the manifests' version and the newest release tag, so a release that was never rolled out is not cut again. It pushes the branch together with an annotated tag of the same message in one atomic push.
 - `superseded-release-closed`(built): The prepare script refuses to start while an open release pull request's commit sits on main's tip, since that release can still be finished. It closes the pull request and deletes the branch of every other open release, which can no longer be fast-forwarded, once its own release is pushed.
   - status-reason: scripts/prepare-release.sh; no test covers it
 - `release-pull-request-by-workflow`(built): Once the tagged commit passes the release workflow's checks, the workflow opens the `Release vX.Y.Z` pull request from `release/vX.Y.Z` to main with its own token; a rerun finds it and opens no other. CI runs on pushes to `release/**`, so the pull request carries the `test` and `plugin_validate` checks even though a pull request opened with the workflow token starts no workflow.
   - status-reason: the release workflow's open_pull_request job and the push trigger in .github/workflows/ci.yml; no release has run this way yet, and no test covers it
-- `manifest-version-matches-tag`(tested): The release workflow fails if the version in the `plugin.json` of any plugin a marketplace lists, the stable marketplace's versions or source refs, or the latest channel marketplace's versions differ from the tag; a plugin directory no marketplace lists is not checked.
+- `manifest-version-matches-tag`(tested): The release workflow fails if the version in the `plugin.json` of any plugin a marketplace lists, the stable marketplace's versions or source refs, or the latest channel marketplace's versions differ from the tag; a plugin's manifest is its `.codex-plugin/plugin.json` when it has one, else its `.claude-plugin/plugin.json`, and a plugin directory no marketplace lists is not checked.
 - `marketplace-source-is-this-repo`(tested): The marketplace manifest's source for each plugin is this repository at the released tag, so a harness's plugin auto-update follows releases.
 - `rollout-by-fast-forward`(built): A release reaches main only when an organization admin fast-forwards main to the tagged commit, after the release workflow for the tag succeeded and CI on the commit is green, so the commit on main is the tagged commit. A release whose parent is no longer main's tip is never rolled out, and the release pull request is never merged with the merge button.
   - status-reason: scripts/finish-release.sh; no release has run this way yet, and no test covers it
@@ -101,18 +103,19 @@ The agent is a static Go binary. It ships to every engineer's laptop, often push
 
 ### Cutting a release
 
-1. Have an organization admin, the only role the `release-tags` ruleset lets create a `v*` tag and the only one that bypasses main's ruleset, run `scripts/prepare-release.sh [major|minor|patch]` from a clean, up-to-date checkout of main; it asks for the release type when none is given. It checks that main is green, and with `go run ./cmd/release-check -bump` sets `version` in every `plugins/*/.claude-plugin/plugin.json`, the versions and source refs in `.claude-plugin/marketplace.json`, and, from v1.0, the metadata and plugin versions in `channels/latest/marketplace.json`. It commits that as `Version bump to X.Y.Z` on `release/vX.Y.Z`, tags the commit with the same message, pushes the branch and the tag atomically, and follows the release workflow, which opens the `Release vX.Y.Z` pull request. `--dry-run` shows the bump and reverts it without committing or pushing.
+1. Have an organization admin, the only role the `release-tags` ruleset lets create a `v*` tag and the only one that bypasses main's ruleset, run `scripts/prepare-release.sh [major|minor|patch]` from a clean, up-to-date checkout of main; it asks for the release type when none is given. It checks that main is green, and with `go run ./cmd/release-check -bump` sets `version` in every plugin manifest (`plugins/*/.claude-plugin/plugin.json`, `plugins/codex/.codex-plugin/plugin.json`), the versions and source refs in `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json`, and, from v1.0, the metadata and plugin versions in `channels/latest/marketplace.json`. It commits that as `Version bump to X.Y.Z` on `release/vX.Y.Z`, tags the commit with the same message, pushes the branch and the tag atomically, and follows the release workflow, which opens the `Release vX.Y.Z` pull request. `--dry-run` shows the bump and reverts it without committing or pushing.
 2. Wait for the release workflow to finish. It fails before building if the tagged commit is not a manifest-only commit on top of main or the manifests disagree with the tag, and it fails if the fleet-style install of the published release fails. Engineers stay on the previous release throughout.
 3. Once CI on the pull request is green, have an organization admin run `scripts/finish-release.sh vX.Y.Z`. It checks that main has not moved, that the release workflow succeeded, and that CI is green, then fast-forwards main to the tagged commit, which rolls the release out and marks the pull request merged. Never merge the release pull request with the merge button.
 
 v1.0.0 is the exception, because it is the release that adds the latest channel and the prepare script cannot cross it: `release-check -bump major` from 0.x fails because v1 requires `channels/latest/marketplace.json`, and adding that file to main while still on 0.x would make every 0.x release fail the single-channel check. So an organization admin prepares v1.0.0 by hand, doing what the script does:
 
-1. From a clean checkout of main's tip, create `release/v1.0.0`. Set every `plugins/*/.claude-plugin/plugin.json` to `1.0.0`, set the versions in `.claude-plugin/marketplace.json` to `1.0.0` and its source refs to `v1.0.0`, and add `channels/latest/marketplace.json` with metadata and plugin versions `1.0.0` and each plugin's source a `git-subdir` of this repository at `main`. `go run ./cmd/release-check v1.0.0` passes when it is complete.
+1. From a clean checkout of main's tip, create `release/v1.0.0`. Set every plugin manifest to `1.0.0`, set the versions in `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json` to `1.0.0` and their source refs to `v1.0.0`, and add `channels/latest/marketplace.json` with metadata and plugin versions `1.0.0` and each plugin's source a `git-subdir` of this repository at `main`. `go run ./cmd/release-check v1.0.0` passes when it is complete.
 2. Commit it as `Version bump to 1.0.0`, tag it with `git tag -a v1.0.0 -m "Version bump to 1.0.0"`, and push both with `git push --atomic origin refs/heads/release/v1.0.0 refs/tags/v1.0.0`. The release workflow opens the pull request.
 3. Continue from step 2 of the procedure above. Every later release, majors included, goes through `scripts/prepare-release.sh`, which bumps the latest channel along with each `plugin.json`.
 
 ## Risks
 
+- **The Codex plugin is released untested by a fleet install.** `fleet-install-before-rollout` installs only the Claude Code plugin; the Codex plugin ships at the same tag with only the repository's tests behind it. And `channels/latest/` has no Codex marketplace yet, so from v1.0 Codex has a stable channel only.
 - **The anonymizer misses a content-bearing field in a new transcript format.** Real content lands in the repository. Mitigated by the anonymizer allowlisting fields to keep rather than denylisting fields to strip, so an unknown field is replaced by default.
 - **The smoke test depends on the harness being installable in CI.** A harness release that breaks headless install blocks releases. CI pins the Claude Code version, so this bites only when the pin is moved. Accepted; the pull request job can be marked required only once it has been stable for a release cycle.
 - **The fleet install needs the repository to be public.** It clones the plugin source and downloads the binary with no credential, as engineers' machines do. While the repository is private both fail, the job fails, and the release cannot be finished. The repository goes public before v0.1.0 is tagged.
