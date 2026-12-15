@@ -82,4 +82,4 @@ Review and trust the three Neo.Tax hooks in `/hooks`. After signing in to Codex 
 
 ## Releases
 
-A semantic-version tag builds the agent and the fake ingest server for macOS (arm64, amd64), Linux (amd64, arm64), and Windows (amd64), attaches them to a GitHub release, and then opens a pull request that pins the marketplace to the tag; merging it (one approval) moves every install to the release. The step-by-step procedure is under "Cutting a release" in `docs/specs/architectural/test-and-release.md`.
+A semantic-version tag builds the agent and the fake ingest server for macOS (arm64, amd64), Linux (amd64, arm64), and Windows (amd64), attaches them to a GitHub release, and then opens a pull request that pins the marketplace to the tag. A maintainer approves that pull request's held CI run, and once it is green an organization admin runs `release/finish-release.sh`, which fast-forwards main to the tagged commit and moves every install to the release. Never merge the release pull request with the merge button. The step-by-step procedure is under "Cutting a release" in `docs/specs/architectural/test-and-release.md`.
