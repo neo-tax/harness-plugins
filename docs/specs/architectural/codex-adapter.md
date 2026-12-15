@@ -4,8 +4,8 @@ kind: architectural
 owner:
   - Firas Abuzaid
 created: 2026-12-12
-updated: 2026-12-12
-version: 5
+updated: 2026-12-14
+version: 6
 affects:
   - CONTEXT.md
   - internal/adapter/*.go
@@ -50,7 +50,7 @@ Researched against Codex 0.177.3's source (`openai/codex` at `rust-v0.177.3`) an
 - `usage-mapping`(tested): A turn's `usage` has `cache_read` from `cached_input_tokens`, `cache_write_5m` from `cache_write_input_tokens`, `input` as `input_tokens` less both of those (never below zero), `output` from `output_tokens`, which includes reasoning tokens, `cache_write_1h` zero, and `source` as `transcript`.
 - `service-tier-from-settings`(tested): A turn's `service_tier` is the `service_tier` of the latest `thread_settings_applied` line before its record, as reported (`default`, `priority`, or `flex`), or null when there is no such line or it names no tier (each line is a snapshot of every setting, so one without a tier means the thread has none).
 - `tier-speed`(tested): A turn's `speed` is `fast` when its `service_tier` is `fast` or `priority`, `flex` when it is `flex`, and null otherwise, so the server prices each turn at the model's rates for that tier.
-  - status-reason: `mapUsage` in transcript.go; the synthetic fixture has a `priority` turn, a `fast` subagent turn, and a `flex` turn.
+  - status-reason: `mapUsage` in transcript.go; the synthetic fixture has a `priority` turn, a `fast` subagent turn, and a `flex` turn. The server's pricing of `fast` and `flex` is platform-new#6074 (`speedOf` and `ratesFor` in `libs/ai-tokens/src/domain/src/model-list-price/list-price.ts`), merged; a model with no flex rates is priced at its standard rates.
 - `model-per-turn`(tested): A turn's `model` is the record's own `model` when it has one, else the `model` of the latest `turn_context` line before the record.
 - `branch-per-turn`(tested): A turn's `branch` and `head_sha` are those read from the working directory at hook time, since a rollout records git state only when the session starts.
 - `rollout-version-recorded`(tested): The `harness_version` on a turn is the `cli_version` that the first line of the rollout it was read from, its own `session_meta`, records, and on a session's `session.opened` and `session.closed` that of its main rollout.
@@ -74,6 +74,8 @@ Researched against Codex 0.177.3's source (`openai/codex` at `rust-v0.177.3`) an
 
 - `one-data-dir`(tested): The agent's data directory for Codex is `$CODEX_HOME/plugins/data/neo-tax-neo-tax-plugins` (`CODEX_HOME` defaulting to `~/.codex`) unless `NEO_TAX_DATA_DIR` or `--data-dir` names another, whether the hooks come from the plugin or from an admin. The `CLAUDE_PLUGIN_DATA` Codex also sets for plugin hooks is ignored.
 - `codex-plugin`(tested): `plugins/codex` is a Codex plugin named `neo-tax`: a `.codex-plugin/plugin.json` manifest, `hooks/hooks.json`, the `login` and `backfill` skills, and the same launcher as the Claude Code plugin.
+- `skills-run-outside-sandbox`(built): The Codex `login` and `backfill` skills tell the model to run the agent outside Codex's sandbox by requesting escalated permissions, since the default `workspace-write` sandbox blocks writes under `~/.codex` and all network access, and the agent needs both. If escalation is refused or unavailable, the skill gives the engineer the command to run in a terminal. `login` also tells the model to let the command run for up to six minutes.
+  - status-reason: `plugins/codex/skills/login/SKILL.md` and `plugins/codex/skills/backfill/SKILL.md`. Checked by hand on Codex 0.177.3: under `codex sandbox -P :workspace`, `mkdir` under `~/.codex/plugins/data` fails with "Operation not permitted" and `github.com` does not resolve.
 - `launcher-detects-harness`(tested): The launcher reads its version from whichever manifest its plugin has, and in a plugin with a `.codex-plugin` manifest it runs the agent for Codex. It says so by setting `NEO_TAX_HARNESS`, which the agent reads when no `--harness` is given (the Claude Code plugin's hooks pass none), and always sets it from the manifest, never keeping one inherited from a parent process.
 - `codex-marketplace`(tested): `.agents/plugins/marketplace.json` names the marketplace `neo-tax-plugins` and lists `neo-tax` with a `git-subdir` source of this repository's `plugins/codex` at the release tag. Codex reads it before `.claude-plugin/marketplace.json`, which keeps listing the Claude Code plugin.
 - `managed-hooks-files`(tested): `deploy/codex` holds the `requirements.toml` hooks block and the `/etc/codex/hooks.json` an admin deploys, which run the agent at an absolute path (`commandWindows` naming the `.exe` on Windows, at a path with no spaces or quotes, because Codex runs it through the engineer's shell, `cmd /C` or PowerShell `-Command`, and only such a path runs in both; the README has admins create that folder writable by administrators only, as `Program Files` would be) with the same hooks, arguments, and timeouts as the plugin. The `requirements.toml` snippet also sets `[features] hooks = true`, so engineers cannot turn hooks off.

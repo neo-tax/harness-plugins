@@ -9,6 +9,8 @@ Run the agent that ships with this plugin, two directories above this skill (`bi
 "<plugin root>/bin/neo-tax-agent" backfill --background
 ```
 
+Run it outside the sandbox: request escalated permissions (`sandbox_permissions: "require_escalated"`), with a justification such as "Send past session metadata to Neo.Tax: writes under ~/.codex and needs the network." The default sandbox blocks both, so a sandboxed run fails. If escalation is refused or not available, do not retry: give the engineer the command above, with the plugin root written out as an absolute path, to run in a terminal.
+
 It sends the metadata of the sessions the agent has not already reported, and a paused backfill continues where it stopped. If the engineer asks to start over and resend everything, add `--restart`.
 
 Relay its final message to the engineer word for word. Do not reword it: it says what is sent to Neo.Tax and what never is, and a paraphrase such as "your sessions are being sent" reads as sending the conversations themselves.
