@@ -125,7 +125,7 @@ func browserLogin(ctx context.Context, o Options, candidates []string, token, em
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; frame-ancestors 'none'")
 		mu.Lock()
-		page := formPage{Candidates: candidates, Email: email, HasToken: token != "", Font: path + "/inter.woff2", Notice: o.Notice}
+		page := formPage{Candidates: candidates, Email: email, HasToken: token != "", Font: path + "/inter.woff2", Notice: o.Notice, Harness: o.HarnessName, Retry: o.Retry}
 		mu.Unlock()
 		switch r.Method {
 		case http.MethodGet:
@@ -223,7 +223,7 @@ func browserLogin(ctx context.Context, o Options, candidates []string, token, em
 	if finished {
 		return nil
 	}
-	fmt.Fprintln(o.Out, "Login was not completed; run neo-tax:login again when ready.")
+	fmt.Fprintf(o.Out, "Login was not completed; run %s again when ready.\n", o.Retry)
 	return ErrLoginNotCompleted
 }
 
@@ -257,6 +257,8 @@ type formPage struct {
 	HasToken   bool
 	Font       string
 	Notice     string
+	Harness    string // the harness as engineers know it
+	Retry      string // how to log in again
 }
 
 func (p formPage) render(w http.ResponseWriter) {
@@ -330,13 +332,13 @@ button:hover { background: var(--action-hover); }
 {{if .Expired}}
 <h1>Login expired</h1>
 {{if .Error}}<p class="err" role="alert">{{.Error}}</p>{{end}}
-<p>This login form is no longer waiting. Run /neo-tax:login in Claude Code again.</p>
+<p>This login form is no longer waiting. Run {{.Retry}} again.</p>
 {{else if .Done}}
 <h1>Enrolled</h1>
-<p>This device is enrolled with Neo.Tax as {{.Email}}. You can close this tab and return to Claude Code.</p>
+<p>This device is enrolled with Neo.Tax as {{.Email}}. You can close this tab and return to {{.Harness}}.</p>
 {{else}}
 <h1>Enroll this device</h1>
-{{if .HasToken}}<p>Confirm the work email Neo.Tax should know you by.</p>{{else}}<p>Paste the enrollment token your Neo.Tax admin shared. It goes from this page to the agent on your machine, and never into your Claude Code conversation.</p>{{end}}
+{{if .HasToken}}<p>Confirm the work email Neo.Tax should know you by.</p>{{else}}<p>Paste the enrollment token your Neo.Tax admin shared. It goes from this page to the agent on your machine, and never into your {{.Harness}} conversation.</p>{{end}}
 <form method="post">
 {{if not .HasToken}}<div class="field"><label class="title" for="token">Enrollment token</label>
 <input id="token" name="token" type="password" autocomplete="off" required autofocus></div>{{end}}
