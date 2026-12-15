@@ -12,6 +12,8 @@ affects:
   - internal/adapter/codex/testdata/fixtures/**
   - internal/cursor/cursor.go
   - cmd/anonymize-transcript/main.go
+  - cmd/neo-tax-agent/main.go
+  - e2e/codex_test.go
 ---
 
 # Codex adapter
@@ -24,14 +26,14 @@ Researched against Codex 0.177.3's source (`openai/codex` at `rust-v0.177.3`) an
 
 ### Hooks
 
-- `hook-set`(approved): The adapter registers exactly the `SessionStart`, `Stop`, and `SessionEnd` hooks.
-- `hook-command-shape`(approved): Each hook execs the agent as `neo-tax-agent hook --harness codex <hook name>`, with Codex's JSON payload on standard input.
-- `hooks-hand-off`(approved): Every hook is registered synchronously and returns at once. It reduces the payload to the fields the adapter reads, starts a detached agent process that reads, queues, and flushes, hands it the reduced payload, prints nothing to standard output, and exits 0.
-- `payload-reduced-before-handoff`(approved): The detached process receives only `session_id`, `transcript_path`, `cwd`, `source`, and `reason`; fields that carry model output, such as `last_assistant_message`, are dropped before anything leaves the hook's own process.
-- `opened-on-session-start`(approved): `SessionStart` produces one `session.opened` whose `source` is the payload's `source` as reported (`startup`, `resume`, `clear`, `compact`, or `fork`), whose `entrypoint` is the rollout's `originator` (for example `codex_exec`, `codex-tui`, or `Codex Desktop`), and whose `repo`, `branch`, and `head_sha` come from the payload's working directory at hook time.
-- `turns-from-rollout-tail`(approved): On `Stop` and `SessionEnd`, the adapter reads the session's rollout from its stored cursor to the end and emits one `session.turn` per turn not yet emitted.
-- `closed-on-session-end`(approved): `SessionEnd` produces one `session.closed` with the payload's `reason` and `side_usage` null.
-- `no-rollout-no-turns`(approved): A hook whose payload has no `transcript_path` (an ephemeral thread) reads nothing and still emits its `session.opened` or `session.closed`.
+- `hook-set`(tested): The adapter registers exactly the `SessionStart`, `Stop`, and `SessionEnd` hooks.
+- `hook-command-shape`(tested): Each hook execs the agent as `neo-tax-agent hook --harness codex <hook name>`, with Codex's JSON payload on standard input.
+- `hooks-hand-off`(tested): Every hook is registered synchronously and returns at once. It reduces the payload to the fields the adapter reads, starts a detached agent process that reads, queues, and flushes, hands it the reduced payload, prints nothing to standard output, and exits 0.
+- `payload-reduced-before-handoff`(tested): The detached process receives only `session_id`, `transcript_path`, `cwd`, `source`, and `reason`; fields that carry model output, such as `last_assistant_message`, are dropped before anything leaves the hook's own process.
+- `opened-on-session-start`(tested): `SessionStart` produces one `session.opened` whose `source` is the payload's `source` as reported (`startup`, `resume`, `clear`, `compact`, or `fork`), whose `entrypoint` is the rollout's `originator` (for example `codex_exec`, `codex-tui`, or `Codex Desktop`), and whose `repo`, `branch`, and `head_sha` come from the payload's working directory at hook time.
+- `turns-from-rollout-tail`(tested): On `Stop` and `SessionEnd`, the adapter reads the session's rollout from its stored cursor to the end and emits one `session.turn` per turn not yet emitted.
+- `closed-on-session-end`(tested): `SessionEnd` produces one `session.closed` with the payload's `reason` and `side_usage` null.
+- `no-rollout-no-turns`(tested): A hook whose payload has no `transcript_path` (an ephemeral thread) reads nothing and still emits its `session.opened` or `session.closed`.
 
 ### Rollout parser
 
@@ -41,8 +43,7 @@ Researched against Codex 0.177.3's source (`openai/codex` at `rust-v0.177.3`) an
 - `service-tier-from-settings`(tested): A turn's `service_tier` is the `service_tier` of the latest `thread_settings_applied` line before its record, as reported (`default`, `priority`, or `flex`), or null when there is no such line or it names no tier (each line is a snapshot of every setting, so one without a tier means the thread has none).
 - `model-per-turn`(tested): A turn's `model` is the record's own `model` when it has one, else the `model` of the latest `turn_context` line before the record.
 - `branch-per-turn`(tested): A turn's `branch` and `head_sha` are those read from the working directory at hook time, since a rollout records git state only when the session starts.
-- `rollout-version-recorded`(built): The `harness_version` on a turn is the `cli_version` that the first line of the rollout it was read from, its own `session_meta`, records, and on a session's `session.opened` and `session.closed` that of its main rollout.
-  - status-reason: turns are covered by TestVersionPerRollout in internal/adapter/codex/transcript_test.go; session.opened and session.closed come with the hooks
+- `rollout-version-recorded`(tested): The `harness_version` on a turn is the `cli_version` that the first line of the rollout it was read from, its own `session_meta`, records, and on a session's `session.opened` and `session.closed` that of its main rollout.
 - `subagent-rollouts-scanned`(tested): On every hook that reads turns, the adapter also reads, each from its own cursor, every rollout whose `session_meta` names the session as its `session_id` under a different thread `id` (the `guardian` auto-reviewer, spawned agents), and emits their turns as turns of the session with `subagent_id` the subagent's thread id. It looks for them in the main rollout's directory and in the date directories after it.
 - `compressed-rollouts-read`(tested): A rollout Codex has compressed to `.jsonl.zst` is read as if it were the `.jsonl` it was compressed from.
 - `content-never-read-into-events`(tested): Message content, reasoning, tool calls and their output, instructions, titles, and the working-directory path are never copied into any event.
@@ -53,7 +54,7 @@ Researched against Codex 0.177.3's source (`openai/codex` at `rust-v0.177.3`) an
 
 ### Packaging and fleet rollout
 
-- `one-data-dir`(approved): The agent's data directory for Codex is `$CODEX_HOME/plugins/data/neo-tax-neo-tax-plugins` (`CODEX_HOME` defaulting to `~/.codex`) unless `NEO_TAX_DATA_DIR` or `--data-dir` names another, whether the hooks come from the plugin or from an admin. The `CLAUDE_PLUGIN_DATA` Codex also sets for plugin hooks is ignored.
+- `one-data-dir`(tested): The agent's data directory for Codex is `$CODEX_HOME/plugins/data/neo-tax-neo-tax-plugins` (`CODEX_HOME` defaulting to `~/.codex`) unless `NEO_TAX_DATA_DIR` or `--data-dir` names another, whether the hooks come from the plugin or from an admin. The `CLAUDE_PLUGIN_DATA` Codex also sets for plugin hooks is ignored.
 - `codex-plugin`(approved): `plugins/codex` is a Codex plugin named `neo-tax`: a `.codex-plugin/plugin.json` manifest, `hooks/hooks.json`, the `login` and `backfill` skills, and the same launcher as the Claude Code plugin.
 - `launcher-detects-harness`(approved): The launcher reads its version from whichever manifest its plugin has, and in a plugin with a `.codex-plugin` manifest it runs the agent for Codex.
 - `codex-marketplace`(approved): `.agents/plugins/marketplace.json` names the marketplace `neo-tax-plugins` and lists `neo-tax` with a `git-subdir` source of this repository's `plugins/codex` at the release tag. Codex reads it before `.claude-plugin/marketplace.json`, which keeps listing the Claude Code plugin.

@@ -26,6 +26,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/neo-tax/harness-plugins/internal/adapter/claudecode"
+	"github.com/neo-tax/harness-plugins/internal/adapter/codex"
 	"github.com/neo-tax/harness-plugins/internal/agent"
 	"github.com/neo-tax/harness-plugins/internal/cursor"
 	"github.com/neo-tax/harness-plugins/internal/enroll"
@@ -40,6 +41,7 @@ const usage = `usage: neo-tax-agent <command> [flags]
 
 commands:
   hook <name>  handle a harness hook; the payload is read from standard input
+               (--harness codex for Codex; default $NEO_TAX_HARNESS or claude-code)
   login        enroll this device with an enrollment token, then start a backfill
   backfill     send events for transcripts not yet read, continuing a paused
                backfill where it stopped (--restart resends every transcript)
@@ -172,33 +174,139 @@ func otelHeadersFailure(err error) string {
 	}
 }
 
-// hook handles one Claude Code hook. It always exits 0: a hook must never
-// fail the engineer's session.
+// harnessNames are the harnesses the agent has an adapter for, by the name
+// --harness or NEO_TAX_HARNESS selects, with the name engineers know them by.
+var harnessNames = map[string]string{claudecode.Harness: "Claude Code", codex.Harness: "Codex"}
+
+// harnessFlag registers --harness on fs, defaulting to NEO_TAX_HARNESS and
+// then to Claude Code, whose plugin predates the flag.
+func harnessFlag(fs *flag.FlagSet) *string {
+	def := os.Getenv("NEO_TAX_HARNESS")
+	if def == "" {
+		def = claudecode.Harness
+	}
+	return fs.String("harness", def, "the harness this command runs for: claude-code or codex")
+}
+
+// hook handles one harness hook. It always exits 0, since a hook must never
+// fail the engineer's session, and never writes to standard output, which
+// Codex would read as hook output.
 func hook(args []string, stdin io.Reader) int {
-	if len(args) < 1 {
+	fs := flag.NewFlagSet("hook", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	harness := harnessFlag(fs)
+	dir := fs.String("data-dir", "", "agent data directory")
+	detached := fs.Bool("detached", false, "run a Codex hook's work; set only by the hook's own process")
+	if fs.Parse(args) != nil || fs.NArg() < 1 {
 		return 0
 	}
-	d := dataDir("")
-	if d == "" {
+	name := fs.Arg(0)
+	switch *harness {
+	case codex.Harness:
+		d := codexDataDir(*dir)
+		if d == "" || !codex.IsHook(name) {
+			return 0
+		}
+		if *detached {
+			codex.RunHook(context.Background(), name, stdin, codex.HookOptions{DataDir: d, AgentVersion: Version})
+			return 0
+		}
+		// @spec: codex-adapter#hooks-hand-off
+		// @spec: codex-adapter#payload-reduced-before-handoff
+		reduced, ok := codex.ReducePayload(stdin)
+		if !ok {
+			agent.Logf(d, "hook=%s harness=codex unreadable payload", name)
+			return 0
+		}
+		if err := startHook(codex.Harness, d, name, reduced); err != nil {
+			agent.Logf(d, "hook=%s harness=codex could not start the agent", name)
+		}
 		return 0
+	case claudecode.Harness:
+		d := dataDir(*dir)
+		if d == "" {
+			return 0
+		}
+		claudecode.RunHook(context.Background(), name, stdin, claudecode.HookOptions{
+			DataDir: d, AgentVersion: Version, Entrypoint: os.Getenv("CLAUDE_CODE_ENTRYPOINT"),
+		})
 	}
-	claudecode.RunHook(context.Background(), args[0], stdin, claudecode.HookOptions{
-		DataDir: d, AgentVersion: Version, Entrypoint: os.Getenv("CLAUDE_CODE_ENTRYPOINT"),
-	})
 	return 0
+}
+
+// startHook runs "neo-tax-agent hook --detached" for a hook, detached from
+// this process, with the reduced payload on its standard input, so the
+// hook's own process returns at once. Its output goes nowhere, so the
+// harness never waits on it.
+var startHook = func(harness, dataDir, name string, payload []byte) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	cmd := exec.Command(self, "hook", "--harness", harness, "--detached", "--data-dir", dataDir, name)
+	cmd.Stdin = r
+	detach(cmd)
+	if err := cmd.Start(); err != nil {
+		w.Close()
+		return err
+	}
+	// The payload is a few hundred bytes, well under a pipe's buffer, so
+	// the write returns without waiting for the child to read.
+	_, werr := w.Write(payload)
+	return errors.Join(werr, w.Close(), cmd.Process.Release())
+}
+
+// codexDataDir is the agent's data directory under Codex: the one Codex
+// gives the neo-tax@neo-tax-plugins plugin, whether the hooks come from the
+// plugin or from an admin, so both share one device and one queue. The
+// CLAUDE_PLUGIN_DATA Codex also sets is ignored, so a Codex device never
+// shares Claude Code's.
+//
+// @spec: codex-adapter#one-data-dir
+func codexDataDir(flagValue string) string {
+	if flagValue != "" {
+		return flagValue
+	}
+	if d := os.Getenv("NEO_TAX_DATA_DIR"); d != "" {
+		return d
+	}
+	home := os.Getenv("CODEX_HOME")
+	if home == "" {
+		h, err := os.UserHomeDir()
+		if err != nil {
+			return ""
+		}
+		home = filepath.Join(h, ".codex")
+	}
+	return filepath.Join(home, "plugins", "data", "neo-tax-neo-tax-plugins")
 }
 
 func login(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	dir := fs.String("data-dir", "", "plugin data directory (default $CLAUDE_PLUGIN_DATA)")
+	harness := harnessFlag(fs)
+	dir := fs.String("data-dir", "", "agent data directory (default: the harness's plugin data directory)")
 	server := fs.String("server", os.Getenv("NEO_TAX_SERVER"), "enrollment server base URL")
 	tokenStdin := fs.Bool("token-stdin", false, "read the enrollment token from stdin (for scripts; never on the command line)")
 	email := fs.String("email", "", "the engineer's confirmed work email")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	_, ok := harnessNames[*harness]
+	if !ok {
+		fmt.Fprintf(stderr, "neo-tax-agent: unknown harness %q; use claude-code or codex\n", *harness)
+		return 2
+	}
 	d := dataDir(*dir)
+	accountEmail := claudecode.AccountEmail
+	if *harness == codex.Harness {
+		d, accountEmail = codexDataDir(*dir), nil
+	}
 	if d == "" {
 		fmt.Fprintln(stderr, "neo-tax-agent: no plugin data directory; pass --data-dir")
 		return 2
@@ -254,11 +362,11 @@ func login(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// never passes through the harness conversation.
 	err := enroll.Login(context.Background(), enroll.Options{
 		DataDir: d, Server: *server, Token: token, Email: *email,
-		Harness: claudecode.Harness, AgentVersion: Version,
-		AccountEmail: claudecode.AccountEmail,
+		Harness: *harness, AgentVersion: Version,
+		AccountEmail: accountEmail,
 		Interactive:  interactive, In: stdin, Out: stdout, ReadSecret: readSecret,
 		Browser: !interactive, OpenURL: browserOpener(), TerminalCommand: terminalCommand(d, *server),
-		Notice: backfillNotice,
+		Notice: backfillNotice(*harness),
 		HTTP:   &http.Client{Timeout: 30 * time.Second},
 	})
 	switch {
@@ -269,6 +377,9 @@ func login(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case err != nil:
 		fmt.Fprintln(stderr, "neo-tax-agent:", err)
 		return 1
+	}
+	if *harness == codex.Harness {
+		return 0 // Codex sessions on disk are sent by a backfill once it reads rollouts
 	}
 	// @spec: event-queue-and-backfill#backfill-after-login
 	// @spec: device-enrollment#backfill-after-interactive-login
@@ -284,7 +395,13 @@ func login(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // also sends their past sessions, which the backfill after login does.
 //
 // @spec: device-enrollment#backfill-disclosed-before-enrolling
-const backfillNotice = "Enrolling also sends Neo.Tax the metadata of every Claude Code session already on this machine, from every project: when each ran, its models and token counts, its repository, branches, and commit, and the pull requests it linked. " + neverSent
+func backfillNotice(harness string) string {
+	what := "its repository, branches, and commit, and the pull requests it linked"
+	if harness == codex.Harness {
+		what = "its repository, branches, and commit" // rollouts record no pull requests
+	}
+	return "Enrolling also sends Neo.Tax the metadata of every " + harnessNames[harness] + " session already on this machine, from every project: when each ran, its models and token counts, " + what + ". " + neverSent
+}
 
 // neverSent closes every message that says session metadata is being sent,
 // so an engineer never reads "sending your sessions" as sending their
