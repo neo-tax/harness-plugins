@@ -4,18 +4,21 @@ kind: architectural
 owner:
   - Firas Abuzaid
 created: 2026-10-24
-updated: 2026-11-15
+updated: 2026-12-12
 version: 7
 affects:
   - internal/queue/*.go
   - internal/ingest/*.go
   - internal/agent/*.go
   - internal/cursor/*.go
+  - internal/backfill/*.go
   - internal/adapter/claudecode/backfill.go
   - internal/adapter/claudecode/sideusage.go
   - cmd/neo-tax-agent/*.go
   - plugins/claude-code/skills/backfill/SKILL.md
   - internal/adapter/claudecode/hooks.go
+  - internal/adapter/codex/hooks.go
+
 ---
 
 # Event queue and backfill
@@ -55,6 +58,8 @@ Governs how the agent stores session events on disk between hooks, flushes them 
   - status-reason: structural; the agent is a short-lived process with no background goroutine or service, which no test can observe
 
 ## Design Notes
+
+**One driver for every harness.** The backfill's lock, resume point, skipping of read sessions, waits, and batched flushes live in `internal/backfill`; an adapter supplies only its sessions on disk, newest first, and how to queue one. The Codex adapter's backfill (`codex-adapter#backfill-sessions`) runs through the same driver, with its own data directory and so its own `backfill.json`.
 
 Flushing on every hook rather than on a timer is what makes the no-daemon model work: a laptop that is offline for a week sends nothing, and the first hook after it reconnects drains the queue in batches of 500. The persisted backoff is what keeps that from turning into a retry on every turn while offline.
 

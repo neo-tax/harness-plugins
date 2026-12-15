@@ -4,8 +4,8 @@ kind: architectural
 owner:
   - Firas Abuzaid
 created: 2026-10-24
-updated: 2026-12-11
-version: 15
+updated: 2026-12-14
+version: 16
 affects:
   - contract/*.schema.json
   - contract/*.go
@@ -15,6 +15,9 @@ affects:
   - internal/adapter/claudecode/transcript.go
   - internal/adapter/claudecode/backfill.go
   - internal/adapter/claudecode/sideusage.go
+  - internal/adapter/codex/hooks.go
+  - internal/adapter/codex/backfill.go
+
 ---
 
 # Session event wire contract
@@ -38,7 +41,7 @@ The plugin's ingest endpoint is one of Neo.Tax's two entry points into the sessi
   - status-reason: the schema's opened definition has these properties; TestTypedFieldsMatchSchemaProperties proves only that the Go type and the schema agree, and no test compares the schema to this list
 - `turn-fields`(built): A `session.turn` event carries `message_id`, `request_id`, `subagent_id`, `timestamp`, `model`, `branch`, `head_sha`, and `usage`.
   - status-reason: the schema's turn definition has these properties; TestTypedFieldsMatchSchemaProperties proves only that the Go type and the schema agree, and TestEventRejections that a turn field is refused on a close and `usage` is required; no test compares the schema to this list
-- `usage-shape`(tested): `usage` carries `input`, `output`, `cache_write_5m`, `cache_write_1h`, `cache_read`, `service_tier`, `speed`, and `source`, where `speed` is the speed the harness reports the call ran at (Claude Code: `standard` or `fast`) or null when it reports none, and `source` is one of `payload`, `transcript`, or `unknown`, and every count is null when `source` is `unknown`.
+- `usage-shape`(tested): `usage` carries `input`, `output`, `cache_write_5m`, `cache_write_1h`, `cache_read`, `service_tier`, `speed`, and `source`, where `speed` is the speed the harness reports the call ran at (Claude Code: `standard` or `fast`; Codex: `fast` or `flex`, derived from the turn's service tier per `codex-adapter#tier-speed`) or null when it reports none, and `source` is one of `payload`, `transcript`, or `unknown`, and every count is null when `source` is `unknown`.
 - `pr-linked-fields`(built): A `session.pr_linked` event carries `repo`, `number`, and `first_seen_at`, the time the session's transcript first records the link.
   - status-reason: the schema's pr_linked definition has these properties; TestTypedFieldsMatchSchemaProperties proves only that the Go type and the schema agree, and no test compares the schema to this list
 - `pr-link-per-session`(tested): A `session.pr_linked` event links its session to a pull request; it does not say the session opened it. The server keeps each session's links as a set: two `session.pr_linked` events with the same `device_id`, `session_id`, `repo`, and `number` are the same link and a repeat adds nothing, and the same pull request linked from two sessions is linked to both. The agent sends the earliest `first_seen_at` it saw, so the first one stored is the earliest unless a cursor reset re-reads a transcript whose early link lines are gone.

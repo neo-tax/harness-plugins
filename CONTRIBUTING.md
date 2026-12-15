@@ -53,6 +53,33 @@ To check token counts against the API's own, start with `up --audit`. Claude Cod
 
 `go test ./...` runs everything else; `scripts/smoke-test.sh` is the scripted install check CI runs.
 
+### Trying Codex locally
+
+From the repository root, stage a local marketplace in a temporary directory. This uses the plugin and agent from your checkout with a fresh Codex home.
+
+```sh
+codex_dev=$(mktemp -d)
+export CODEX_HOME="$codex_dev/codex"
+export NEO_TAX_AGENT_BIN="$codex_dev/neo-tax-agent"
+mkdir -p "$CODEX_HOME" "$codex_dev/marketplace/.agents/plugins" "$codex_dev/marketplace/plugins"
+cp -R plugins/codex "$codex_dev/marketplace/plugins/"
+jq '.plugins[0].source = {source: "local", path: "./plugins/codex"}' \
+  .agents/plugins/marketplace.json > "$codex_dev/marketplace/.agents/plugins/marketplace.json"
+go build -o "$NEO_TAX_AGENT_BIN" ./cmd/neo-tax-agent
+codex plugin marketplace add "$codex_dev/marketplace"
+codex plugin add neo-tax@neo-tax-plugins
+```
+
+In another terminal, run `go run ./cmd/fake-ingest -addr 127.0.0.1:18787 -record -` from the repository root. In the first terminal, enroll the temporary device against fake ingest before running a Codex session.
+
+```sh
+printf 'smoke\n' | "$NEO_TAX_AGENT_BIN" login --harness codex \
+  --server http://127.0.0.1:18787 --token-stdin --email smoke@example.com
+codex
+```
+
+Review and trust the three Neo.Tax hooks in `/hooks`. After signing in to Codex in the temporary home, enter a test prompt and watch fake ingest for `session.opened` and `session.turn`. `session.closed` arrives when Codex unloads the session. When finished, stop fake ingest and the Codex app-server that keeps running for the temporary home (`pkill -f "$CODEX_HOME"`), then discard the temporary directory.
+
 ## Releases
 
 A semantic-version tag builds the agent and the fake ingest server for macOS (arm64, amd64), Linux (amd64, arm64), and Windows (amd64), attaches them to a GitHub release, and then opens a pull request that pins the marketplace to the tag; merging it (one approval) moves every install to the release. The step-by-step procedure is under "Cutting a release" in `docs/specs/architectural/test-and-release.md`.

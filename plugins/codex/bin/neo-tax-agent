@@ -1,0 +1,114 @@
+#!/bin/sh
+# Finds the neo-tax-agent binary for this plugin's version, downloading and
+# verifying it from the GitHub release on first use, and execs it with the
+# same arguments and standard input.
+#
+# NEO_TAX_AGENT_BIN overrides the binary (development and CI).
+#
+# The Claude Code and Codex plugins ship this same file; the manifest beside
+# it says which harness runs it.
+# @spec: codex-adapter#launcher-detects-harness
+set -eu
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+if [ -f "$root/.codex-plugin/plugin.json" ]; then
+  manifest="$root/.codex-plugin/plugin.json"
+  NEO_TAX_HARNESS=codex
+  # Codex sets CLAUDE_PLUGIN_DATA too, for Claude Code plugins it runs; a
+  # Codex device keeps to Codex's own data directory for this plugin, which
+  # managed hooks share.
+  NEO_TAX_DATA_DIR="${NEO_TAX_DATA_DIR:-${CODEX_HOME:-$HOME/.codex}/plugins/data/neo-tax-neo-tax-plugins}"
+else
+  manifest="$root/.claude-plugin/plugin.json"
+  NEO_TAX_HARNESS=claude-code
+  # Hooks pass the plugin data directory; a skill's Bash call does not, so
+  # fall back to where Claude Code keeps data for neo-tax@neo-tax-plugins.
+  NEO_TAX_DATA_DIR="${NEO_TAX_DATA_DIR:-${CLAUDE_PLUGIN_DATA:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/data/neo-tax-neo-tax-plugins}}"
+fi
+export NEO_TAX_HARNESS NEO_TAX_DATA_DIR
+
+if [ -n "${NEO_TAX_AGENT_BIN:-}" ]; then
+  exec "$NEO_TAX_AGENT_BIN" "$@"
+fi
+
+version=$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$manifest" | head -n 1)
+repo="neo-tax/harness-plugins"
+
+case "$(uname -s)" in
+  Darwin) os=darwin ;;
+  Linux) os=linux ;;
+  MINGW*|MSYS*|CYGWIN*) os=windows ;;
+  *) echo "neo-tax-agent: unsupported OS $(uname -s)" >&2; exit 0 ;;
+esac
+case "$(uname -m)" in
+  x86_64|amd64) arch=amd64 ;;
+  arm64|aarch64) arch=arm64 ;;
+  *) echo "neo-tax-agent: unsupported architecture $(uname -m)" >&2; exit 0 ;;
+esac
+ext=""
+[ "$os" = windows ] && ext=".exe"
+
+cache="$NEO_TAX_DATA_DIR/bin"
+bin="$cache/neo-tax-agent-v$version$ext"
+
+# The repository is public, so the release needs no credential.
+# @spec: test-and-release#public-release-downloads
+if [ ! -x "$bin" ]; then
+  asset="neo-tax-agent_${os}_${arch}${ext}"
+  base="https://github.com/$repo/releases/download/v$version"
+  mkdir -p "$cache"
+  tmp=$(mktemp "$cache/.download.XXXXXX")
+  trap 'rm -f "$tmp" "$tmp.sums"' EXIT
+  if ! curl -fsSL --connect-timeout 10 --max-time 15 -o "$tmp" "$base/$asset" || ! curl -fsSL --connect-timeout 10 --max-time 15 -o "$tmp.sums" "$base/checksums.txt"; then
+    echo "neo-tax-agent: could not download $asset for v$version" >&2
+    exit 0
+  fi
+  want=$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1 }' "$tmp.sums")
+  if command -v sha256sum >/dev/null 2>&1; then
+    got=$(sha256sum "$tmp" | awk '{ print $1 }')
+  else
+    got=$(shasum -a 256 "$tmp" | awk '{ print $1 }')
+  fi
+  if [ -z "$want" ] || [ "$want" != "$got" ]; then
+    echo "neo-tax-agent: checksum mismatch for $asset" >&2
+    exit 0
+  fi
+  rm -f "$tmp.sums"
+  chmod 755 "$tmp"
+  mv -f "$tmp" "$bin"
+fi
+
+# A stable name for the current binary, which a telemetry headers helper
+# runs outside any hook (otelHeadersHelper), so the setting survives plugin
+# updates. It is replaced by a rename, so a helper running during an update
+# never finds it missing. On macOS and Linux it is a link,
+# bin/neo-tax-agent; on Windows, where a link needs Developer Mode or admin
+# and a running .exe cannot be replaced, it is bin/neo-tax-agent.cmd, a shim
+# that runs this version's binary beside it. cmd.exe re-reads a batch file
+# by byte offset after each command, so the line ends by exiting: a shim
+# renamed in while one is running, with a longer version, is never read
+# again. A bare "exit /b" under cmd /c reports 0 whatever the binary
+# returned, so the shim exits 0 on success and 1 on any failure, which is
+# all a headers helper's caller distinguishes.
+# @spec: claude-code-telemetry-export#stable-helper-path
+if [ "$os" = windows ]; then
+  shim="$cache/neo-tax-agent.cmd"
+  line="@\"%~dp0neo-tax-agent-v$version.exe\" %* && exit /b 0 || exit /b 1"
+  if [ "$(tr -d '\r' 2>/dev/null < "$shim")" != "$line" ]; then
+    tmpshim="$cache/.shim.$$"
+    if ! { printf '%s\r\n' "$line" > "$tmpshim" && mv -f "$tmpshim" "$shim"; } 2>/dev/null; then
+      rm -f "$tmpshim"
+    fi
+  fi
+else
+  link="$cache/neo-tax-agent"
+  target="neo-tax-agent-v$version"
+  if [ "$(readlink "$link" 2>/dev/null)" != "$target" ]; then
+    tmplink="$cache/.link.$$"
+    if ! { ln -sf "$target" "$tmplink" && mv -f "$tmplink" "$link"; } 2>/dev/null; then
+      rm -f "$tmplink"
+    fi
+  fi
+fi
+
+exec "$bin" "$@"
