@@ -336,6 +336,9 @@ func TestLoginWithoutTerminalEnrollsThroughTheForm(t *testing.T) {
 	if !strings.Contains(out.String(), "Enrolled this device as e2e@example.com.") || strings.Contains(out.String(), "et_e2e_secret") {
 		t.Fatalf("output:\n%s", out.String())
 	}
+	// Login detaches a backfill that writes under the data directory; let it
+	// finish before t.TempDir cleanup removes that directory.
+	w.waitBackfill(time.Time{})
 }
 
 // pastSession puts a finished session under CLAUDE_CONFIG_DIR/projects.
