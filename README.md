@@ -73,14 +73,14 @@ From inside Claude Code:
 
 ### One engineer, in Codex
 
-Once a release includes the Codex plugin, install it from a terminal. The `v0.2.0` tag predates the Codex plugin. To try this checkout, use the [local Codex install](CONTRIBUTING.md#trying-codex-locally).
+From v0.3.0, install it from a terminal. To try an unreleased checkout instead, use the [local Codex install](CONTRIBUTING.md#trying-codex-locally).
 
 ```
 codex plugin marketplace add neo-tax/harness-plugins
 codex plugin add neo-tax@neo-tax-plugins
 ```
 
-Then start Codex, open `/hooks`, and trust the plugin's three hooks: Codex runs a plugin's hooks only once you have reviewed them, and asks again whenever the plugin updates. Finally, ask Codex to log in to Neo.Tax, which runs the plugin's `login` skill.
+Then start Codex, open `/hooks`, and trust the plugin's three hooks: Codex runs a plugin's hooks only once you have reviewed them, and asks again whenever the plugin updates. Finally, ask Codex to log in to Neo.Tax, which runs the plugin's `login` skill. If Codex's approval settings don't let it run the login outside its sandbox, it gives you a command to run in a terminal instead.
 
 One install covers both the Codex CLI and the Codex desktop app, since both read `~/.codex`. If your organization limits which plugin marketplaces Codex may install from, ask your admin to allow `neo-tax-plugins`, or to deploy the managed hooks instead.
 
