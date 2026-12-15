@@ -337,14 +337,14 @@ type Result struct {
 // @spec: codex-adapter#subagent-rollouts-scanned
 func TailEvents(ctx Context, mainPath string, store *cursor.Store) (Result, error) {
 	mainPath = strings.TrimSuffix(mainPath, ".zst")
-	res, moves, err := tailWith(ctx, mainPath, store.All())
+	res, moves, err := tailWith(ctx, mainPath, store.All(), subagentRollouts(mainPath, ctx.SessionID))
 	res.Commit = func() error { return store.Update(moves) }
 	return res, err
 }
 
-// tailWith reads a session's rollouts from the given cursors and returns
-// the cursors it would move to.
-func tailWith(ctx Context, mainPath string, cursors map[string]cursor.Cursor) (Result, map[string]cursor.Cursor, error) {
+// tailWith reads a session's main rollout and its subagents' from the given
+// cursors and returns the cursors it would move to.
+func tailWith(ctx Context, mainPath string, cursors map[string]cursor.Cursor, subagents []subagent) (Result, map[string]cursor.Cursor, error) {
 	moves := map[string]cursor.Cursor{}
 	var res Result
 	var errs []error
@@ -359,7 +359,7 @@ func tailWith(ctx Context, mainPath string, cursors map[string]cursor.Cursor) (R
 		moves[path] = t.cursor
 	}
 	read(mainPath, nil)
-	for _, s := range subagentRollouts(mainPath, ctx.SessionID) {
+	for _, s := range subagents {
 		id := s.thread
 		read(s.path, &id)
 	}
@@ -417,10 +417,19 @@ func subagentRollouts(mainPath, sessionID string) []subagent {
 
 // meta is the session_meta a rollout opens with.
 type meta struct {
-	ID         string `json:"id"`
-	SessionID  string `json:"session_id"`
-	CLIVersion string `json:"cli_version"`
-	Originator string `json:"originator"`
+	ID         string    `json:"id"`
+	SessionID  string    `json:"session_id"`
+	Timestamp  time.Time `json:"timestamp"`
+	CLIVersion string    `json:"cli_version"`
+	Originator string    `json:"originator"`
+	ForkedFrom string    `json:"forked_from_id"`
+	// Git is the working directory's state when the session started, which
+	// a backfill, with no hook time, attributes the session to.
+	Git struct {
+		Branch        string `json:"branch"`
+		CommitHash    string `json:"commit_hash"`
+		RepositoryURL string `json:"repository_url"`
+	} `json:"git"`
 }
 
 // readMeta reads a rollout's first line, its session_meta. Codex fills a

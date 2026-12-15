@@ -19,7 +19,7 @@ import (
 func TestLoginCommand(t *testing.T) {
 	var started string
 	var restarted bool
-	startBackfill = func(d string, restart bool) error { started, restarted = d, restart; return nil }
+	startBackfill = func(_, d string, restart bool) error { started, restarted = d, restart; return nil }
 	srv := httptest.NewServer(fakeingest.New(fakeingest.Options{}))
 	defer srv.Close()
 	dir := t.TempDir()
@@ -49,7 +49,7 @@ func TestLoginCommand(t *testing.T) {
 // @spec: device-enrollment#browser-terminal-alternative
 func TestLoginWithoutTerminalUsesTheBrowserForm(t *testing.T) {
 	t.Setenv("NEO_TAX_NO_BROWSER", "")
-	startBackfill = func(string, bool) error { return nil }
+	startBackfill = func(string, string, bool) error { return nil }
 	srv := httptest.NewServer(fakeingest.New(fakeingest.Options{}))
 	defer srv.Close()
 	dir := t.TempDir()
@@ -138,7 +138,7 @@ func TestSessionsCommand(t *testing.T) {
 // one JSON object, and on failure nothing at all.
 // @spec: claude-code-telemetry-export#otel-headers-command
 func TestOtelHeadersCommand(t *testing.T) {
-	startBackfill = func(string, bool) error { return nil }
+	startBackfill = func(string, string, bool) error { return nil }
 	srv := httptest.NewServer(fakeingest.New(fakeingest.Options{}))
 	defer srv.Close()
 	dir := t.TempDir()
@@ -266,15 +266,15 @@ func TestUnknownHarnessDoesNothing(t *testing.T) {
 }
 
 // login --harness codex enrolls the Codex data directory, which managed
-// hooks and the plugin share.
+// hooks and the plugin share, then starts a Codex backfill.
 // @spec: codex-adapter#one-data-dir
 func TestCodexLogin(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("CODEX_HOME", home)
 	t.Setenv("NEO_TAX_DATA_DIR", "")
-	started := false
+	var started string
 	orig := startBackfill
-	startBackfill = func(string, bool) error { started = true; return nil }
+	startBackfill = func(harness, _ string, _ bool) error { started = harness; return nil }
 	t.Cleanup(func() { startBackfill = orig })
 	srv := httptest.NewServer(fakeingest.New(fakeingest.Options{}))
 	defer srv.Close()
@@ -285,7 +285,14 @@ func TestCodexLogin(t *testing.T) {
 	if _, err := enroll.Load(filepath.Join(home, "plugins", "data", "neo-tax-neo-tax-plugins")); err != nil {
 		t.Fatal(err)
 	}
-	if started {
-		t.Fatal("started a Claude Code backfill for a Codex device")
+	// @spec: codex-adapter#backfill-after-login
+	if started != "codex" {
+		t.Fatalf("started a %q backfill", started)
+	}
+	// The form or prompt says beforehand what the backfill sends, for
+	// Codex: rollouts record no pull requests, so the notice names none.
+	said := backfillNotice("codex")
+	if !strings.Contains(said, "every Codex session already on this machine") || strings.Contains(said, "pull requests") || !strings.Contains(said, "never sent") {
+		t.Fatalf("notice %q", said)
 	}
 }

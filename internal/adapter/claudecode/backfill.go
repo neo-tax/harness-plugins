@@ -4,8 +4,6 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -13,23 +11,14 @@ import (
 	"sort"
 	"time"
 
-	"github.com/gofrs/flock"
 	"github.com/neo-tax/harness-plugins/contract"
 	"github.com/neo-tax/harness-plugins/internal/agent"
+	"github.com/neo-tax/harness-plugins/internal/backfill"
 	"github.com/neo-tax/harness-plugins/internal/cursor"
-	"github.com/neo-tax/harness-plugins/internal/enroll"
 	"github.com/neo-tax/harness-plugins/internal/gitident"
 )
 
-var (
-	// ErrBackfillRunning means another backfill holds the backfill lock.
-	ErrBackfillRunning = errors.New("a backfill is already running")
-	// ErrCannotSend means the device is not enrolled or needs re-enrollment,
-	// so a backfill would only fill the queue.
-	ErrCannotSend = errors.New("this device cannot send yet; run neo-tax:login first")
-)
-
-// BackfillOptions configures a backfill.
+// BackfillOptions configures a backfill of Claude Code sessions.
 type BackfillOptions struct {
 	DataDir      string
 	ConfigDir    string // Claude Code's config directory; ConfigDir() when empty
@@ -37,29 +26,12 @@ type BackfillOptions struct {
 	Now          func() time.Time
 	HTTP         *http.Client
 	Out          io.Writer
-	// QueueLimit is how many bytes the queue may hold before the backfill
-	// stops reading transcripts and waits for the queue to drain. Defaults
-	// to half the queue cap, so the cap never evicts the newest sessions a
-	// backfill queued first.
+	// QueueLimit, WaitBudget, Sleep, and Restart are backfill.Options'.
 	QueueLimit int64
-	// WaitBudget bounds the total time a backfill waits out ingest backoff
-	// before it pauses. Defaults to 6 hours.
 	WaitBudget time.Duration
-	// Sleep waits for d or until ctx is done. Defaults to a timer; tests
-	// replace it to advance a fake clock.
-	Sleep func(ctx context.Context, d time.Duration) error
-	// Restart ignores a paused backfill's resume point: every cursor is
-	// reset and every transcript is read again, newest first.
-	Restart bool
+	Sleep      func(ctx context.Context, d time.Duration) error
+	Restart    bool
 }
-
-// DefaultWaitBudget is how long a backfill waits out ingest backoff, in
-// total, before it pauses.
-const DefaultWaitBudget = 6 * time.Hour
-
-// minRetry is the shortest wait between flushes while the queue is over its
-// limit: when no backoff is recorded, a hook holds the flush lock.
-const minRetry = 5 * time.Second
 
 // ConfigDir is Claude Code's configuration directory: $CLAUDE_CONFIG_DIR, or
 // ~/.claude.
@@ -71,42 +43,8 @@ func ConfigDir() string {
 	return filepath.Join(home, ".claude")
 }
 
-func sleepCtx(ctx context.Context, d time.Duration) error {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-t.C:
-		return nil
-	}
-}
-
-// waitResult is how a wait for the queue to drain ended.
-type waitResult int
-
-const (
-	drained waitResult = iota
-	waitNeedsEnrollment
-	waitBudgetSpent
-	waitCanceled
-)
-
-// Backfill emits events for every Claude Code transcript on disk that the
-// agent has not read, newest first, from the beginning, flushing as it
-// goes. A transcript with a cursor was read by a hook or an earlier
-// backfill, which queued its events, so it is skipped and its cursor kept;
-// o.Restart resets every cursor and reads every transcript again. A run
-// that follows a paused one resumes after the transcripts the paused run
-// queued, unless o.Restart is set. It runs as its own command, never under
-// a hook.
-//
-// @spec: event-queue-and-backfill#backfill-scope
-// @spec: event-queue-and-backfill#backfill-lock
-// @spec: event-queue-and-backfill#backfill-command
-// @spec: event-queue-and-backfill#backfill-idempotent-server-side
-// @spec: event-queue-and-backfill#backfill-waits-out-backoff
-// @spec: event-queue-and-backfill#backfill-resumes-after-pause
+// Backfill sends every Claude Code session on disk that the agent has not
+// read, through the shared backfill driver.
 func Backfill(ctx context.Context, o BackfillOptions) error {
 	if o.Now == nil {
 		o.Now = time.Now
@@ -114,309 +52,30 @@ func Backfill(ctx context.Context, o BackfillOptions) error {
 	if o.ConfigDir == "" {
 		o.ConfigDir = ConfigDir()
 	}
-	if o.Out == nil {
-		o.Out = io.Discard
-	}
-	if o.HTTP == nil {
-		o.HTTP = &http.Client{Timeout: 30 * time.Second}
-	}
-	if o.WaitBudget == 0 {
-		o.WaitBudget = DefaultWaitBudget
-	}
-	if o.Sleep == nil {
-		o.Sleep = sleepCtx
-	}
-	if err := CheckBackfill(o.DataDir); err != nil {
-		return err
-	}
-	lock := flock.New(filepath.Join(o.DataDir, "backfill.lock"))
-	ok, err := lock.TryLock()
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return ErrBackfillRunning
-	}
-	defer lock.Unlock()
-
-	a := agent.New(o.DataDir)
-	a.Queue.Now = o.Now
-	dev, _ := enroll.Load(o.DataDir)
-	if _, err := enroll.Client(o.DataDir, o.HTTP); err != nil {
-		return ErrCannotSend
-	}
-	if o.QueueLimit == 0 {
-		o.QueueLimit = a.Queue.Cap / 2
-	}
-	// The client is rebuilt for each flush, so a login during the backfill
-	// is picked up instead of the replaced key being used (and rejected).
-	lastSize := a.Queue.Size()
-	flush := func() {
-		defer func() { lastSize = a.Queue.Size() }()
-		client, err := enroll.Client(o.DataDir, o.HTTP)
-		if err != nil {
-			return
-		}
-		fctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		defer cancel()
-		a.Queue.Flush(fctx, client)
-	}
-	// waitBelow flushes until the queue holds at most limit bytes, sleeping
-	// until each recorded next-attempt time, for at most the wait budget
-	// across the whole run.
-	var waited time.Duration
-	waitBelow := func(limit int64) waitResult {
-		for {
-			if a.Queue.NeedsEnrollment() {
-				return waitNeedsEnrollment
-			}
-			if a.Queue.Size() <= limit {
-				return drained
-			}
-			if ctx.Err() != nil {
-				return waitCanceled
-			}
-			d := max(a.Queue.State().NextAttemptAt.Sub(o.Now()), minRetry)
-			if waited+d > o.WaitBudget {
-				return waitBudgetSpent
-			}
-			agent.Logf(o.DataDir, "backfill waiting %ds for the ingest backoff", int(d/time.Second))
-			if o.Sleep(ctx, d) != nil {
-				return waitCanceled
-			}
-			waited += d
-			flush()
-		}
-	}
-
-	prev, _ := ReadBackfillStatus(o.DataDir)
-	// A resume point is left by a paused run, or by one that was killed
-	// after queuing some transcripts; a finished run clears it.
-	resume := prev.Resume
-	if o.Restart {
-		resume = nil
-	}
-	status := BackfillStatus{StartedAt: o.Now().UTC(), Resume: resume}
-	store := cursor.Open(o.DataDir)
-	if o.Restart {
-		if err := withCursorLock(store, store.Reset); err != nil {
-			return err
-		}
-	} else if resume != nil {
-		// The transcripts already queued keep the cursors the paused run
-		// recorded; the ones after the resume point are read unless a hook
-		// has read them since.
-		status.Sessions, status.Events = prev.Sessions, prev.Events
-		fmt.Fprintln(o.Out, "Resuming the paused backfill.")
-	}
-	writeBackfillStatus(o.DataDir, status)
-
-	transcripts := mainTranscripts(filepath.Join(o.ConfigDir, "projects"))
-	// Forks are found across every transcript, before a resume point drops
-	// some, since a fork's parent may already have been queued.
-	forks := findForks(transcripts)
-	if resume != nil {
-		transcripts = after(transcripts, *resume)
-	}
-	// @spec: event-queue-and-backfill#backfill-skips-read-transcripts
-	if !o.Restart {
-		transcripts = unread(transcripts, store.All())
-	}
-	sessions, events := status.Sessions, status.Events
-	// Cursors were reset, or the transcripts left have none, so transcripts
-	// are read from the start; the moves are recorded once per flushed
-	// batch rather than per session.
-	pending := map[string]cursor.Cursor{}
-	commit := func() {
-		if len(pending) == 0 {
-			return
-		}
-		if err := withCursorLock(store, func() error { return store.Merge(pending) }); err != nil {
-			agent.Logf(o.DataDir, "backfill cursor update failed: %s", errClass(err))
-		}
-		pending = map[string]cursor.Cursor{}
-	}
-	// done is the resume point after the transcripts queued so far.
-	done := resume
-	finish := func(paused bool) {
-		commit()
-		status.Sessions, status.Events, status.Paused, status.FinishedAt = sessions, events, paused, o.Now().UTC()
-		status.Resume = nil
-		if paused {
-			status.Resume = done
-		}
-		writeBackfillStatus(o.DataDir, status)
-	}
-	pause := func(result waitResult) error {
-		finish(true)
-		switch result {
-		case waitNeedsEnrollment:
-			return ErrCannotSend
-		case waitCanceled:
-			return ctx.Err()
-		}
-		fmt.Fprintf(o.Out, "Backfilled %d sessions (%d events), then paused after waiting %s in total for Neo.Tax to accept events. Run neo-tax:backfill again later to continue where this one stopped.\n", sessions, events, waited)
-		return nil
-	}
-	// A queue already over its limit, such as the one a paused run left,
-	// drains before more is read.
-	if a.Queue.Size() > o.QueueLimit {
-		flush()
-		if r := waitBelow(o.QueueLimit); r != drained {
-			return pause(r)
-		}
-	}
-	for _, t := range transcripts {
-		if ctx.Err() != nil {
-			return pause(waitCanceled)
-		}
-		n, moves, err := backfillOne(a, t.path, dev.DeviceID, forks[t.path], o)
-		if err != nil {
-			agent.Logf(o.DataDir, "backfill transcript failed: %s", errClass(err))
-		}
-		for p, c := range moves {
-			pending[p] = c
-		}
-		if n > 0 {
-			sessions++
-			events += n
-		}
-		if done == nil || !t.mod.Equal(done.Boundary) {
-			done = &ResumePoint{Boundary: t.mod}
-		}
-		done.AtBoundary++
-		// Flush about a batch at a time: once a batch has been queued since
-		// the last flush, whether or not that flush drained the queue.
-		size := a.Queue.Size()
-		lastSize = min(lastSize, size) // a hook may have drained the queue since
-		if size-lastSize < min(flushEvery, o.QueueLimit) {
-			continue
-		}
-		flush()
-		commit()
-		// Record progress, so a run killed from here on resumes rather
-		// than starts over.
-		status.Sessions, status.Events, status.Resume = sessions, events, done
-		writeBackfillStatus(o.DataDir, status)
-		// Reading on while the queue is over its limit would only push it
-		// to the cap, so wait out the backoff first.
-		if r := waitBelow(o.QueueLimit); r != drained {
-			return pause(r)
-		}
-	}
-	flush()
-	switch r := waitBelow(0); r {
-	case drained:
-		finish(false)
-		fmt.Fprintf(o.Out, "Backfilled %d sessions (%d events).\n", sessions, events)
-	case waitBudgetSpent:
-		// Every transcript is queued; hooks send the rest.
-		finish(false)
-		fmt.Fprintf(o.Out, "Backfilled %d sessions (%d events). Neo.Tax is not accepting events right now, so some are still queued; they are sent as you keep using Claude Code.\n", sessions, events)
-	default:
-		return pause(r)
-	}
-	return nil
+	return backfill.Run(ctx, backfill.Options{
+		DataDir: o.DataDir, Harness: "Claude Code", Now: o.Now, HTTP: o.HTTP, Out: o.Out,
+		QueueLimit: o.QueueLimit, WaitBudget: o.WaitBudget, Sleep: o.Sleep, Restart: o.Restart,
+	}, &sessionsOnDisk{o: o})
 }
 
-// after returns the transcripts a paused backfill had not yet queued:
-// those modified before the resume point's boundary, and those modified at
-// it beyond the first AtBoundary. Transcripts modified after the boundary
-// were queued by the paused run, or have been written since it reset their
-// cursors, in which case the hook that wrote them read them from the start.
-func after(ts []transcript, r ResumePoint) []transcript {
-	var out []transcript
-	at := 0
-	for _, t := range ts {
-		switch {
-		case t.mod.After(r.Boundary):
-			continue
-		case t.mod.Equal(r.Boundary):
-			at++
-			if at <= r.AtBoundary {
-				continue
-			}
-		}
-		out = append(out, t)
-	}
-	return out
+// sessionsOnDisk is the Claude Code sessions under the config directory's
+// projects/.
+type sessionsOnDisk struct {
+	o     BackfillOptions
+	forks map[string]map[string]bool
 }
 
-// flushEvery is roughly one ingest batch of queued events.
-const flushEvery = 256 << 10
-
-// BackfillStatus is the last backfill's progress, kept in backfill.json.
-// Sessions and Events count from the start of the full run a resumed run
-// continues.
-type BackfillStatus struct {
-	StartedAt  time.Time `json:"started_at"`
-	FinishedAt time.Time `json:"finished_at,omitzero"`
-	Sessions   int       `json:"sessions"`
-	Events     int       `json:"events"`
-	Paused     bool      `json:"paused,omitempty"`
-	// Resume is where the next backfill continues this one: set while a
-	// run is in progress and when it pauses, nil once it finishes or when
-	// it had queued nothing, so the next run starts over.
-	Resume *ResumePoint `json:"resume,omitempty"`
+// Sessions lists the main transcripts. Forks are found across every one of
+// them, before a resume point drops some, since a fork's parent may already
+// have been queued.
+func (s *sessionsOnDisk) Sessions() []backfill.Session {
+	ts := mainTranscripts(filepath.Join(s.o.ConfigDir, "projects"))
+	s.forks = findForks(ts)
+	return ts
 }
 
-// ResumePoint marks how far a paused backfill got through the transcripts,
-// newest first, without naming any of them: every transcript modified after
-// Boundary was queued, and so were the first AtBoundary of those modified
-// at it, in path order.
-type ResumePoint struct {
-	Boundary   time.Time `json:"boundary"`
-	AtBoundary int       `json:"at_boundary"`
-}
-
-func writeBackfillStatus(dataDir string, s BackfillStatus) {
-	b, _ := json.Marshal(s)
-	tmp := filepath.Join(dataDir, "backfill.json.tmp")
-	if os.WriteFile(tmp, b, 0o600) == nil {
-		os.Rename(tmp, filepath.Join(dataDir, "backfill.json"))
-	}
-}
-
-// ReadBackfillStatus returns the last backfill's status.
-func ReadBackfillStatus(dataDir string) (BackfillStatus, error) {
-	var s BackfillStatus
-	b, err := os.ReadFile(filepath.Join(dataDir, "backfill.json"))
-	if err != nil {
-		return s, err
-	}
-	return s, json.Unmarshal(b, &s)
-}
-
-// CheckBackfill reports whether a backfill can run now: the device is
-// enrolled and accepted, and no other backfill holds the lock.
-func CheckBackfill(dataDir string) error {
-	if _, err := enroll.Load(dataDir); err != nil {
-		return ErrCannotSend
-	}
-	if agent.New(dataDir).Queue.NeedsEnrollment() {
-		return ErrCannotSend
-	}
-	if err := os.MkdirAll(dataDir, 0o700); err != nil {
-		return err
-	}
-	l := flock.New(filepath.Join(dataDir, "backfill.lock"))
-	ok, err := l.TryLock()
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return ErrBackfillRunning
-	}
-	return l.Unlock()
-}
-
-func withCursorLock(store *cursor.Store, fn func() error) error {
-	unlock, err := store.Lock()
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	return fn()
+func (s *sessionsOnDisk) Queue(a *agent.Agent, t backfill.Session, deviceID string) (int, map[string]cursor.Cursor, error) {
+	return backfillOne(a, t.Path, deviceID, s.forks[t.Path], s.o)
 }
 
 // mainTranscripts lists every session's main transcript under projects/,
@@ -438,34 +97,23 @@ func withCursorLock(store *cursor.Store, fn func() error) error {
 //
 // @spec: session-event-wire-contract#subagent-turns-belong-to-parent
 // @spec: event-queue-and-backfill#backfill-session-id-from-harness
-func mainTranscripts(projectsDir string) []transcript {
+func mainTranscripts(projectsDir string) []backfill.Session {
 	all, _ := filepath.Glob(filepath.Join(projectsDir, "*", "*.jsonl"))
-	var ts []transcript
+	var ts []backfill.Session
 	for _, p := range all {
 		if !isSessionID(sessionIDOf(p)) {
 			continue
 		}
-		t := transcript{path: p}
+		t := backfill.Session{Path: p}
 		if fi, err := os.Stat(p); err == nil {
-			t.mod = fi.ModTime().UTC()
+			t.Mod = fi.ModTime().UTC()
 		}
 		ts = append(ts, t)
 	}
 	// Ties are broken by path so that a resume point's count of transcripts
 	// at its boundary names the same ones on the next run.
-	sort.SliceStable(ts, func(i, j int) bool {
-		if !ts[i].mod.Equal(ts[j].mod) {
-			return ts[i].mod.After(ts[j].mod)
-		}
-		return ts[i].path < ts[j].path
-	})
+	backfill.SortNewestFirst(ts)
 	return ts
-}
-
-// transcript is a main transcript and its modification time.
-type transcript struct {
-	path string
-	mod  time.Time
 }
 
 // sessionStart is what a backfill knows about how a past session began. Cwd
@@ -556,7 +204,7 @@ func backfillOne(a *agent.Agent, path, deviceID string, copied map[string]bool, 
 	if err != nil {
 		// Keep what was read; moves holds only the transcripts read
 		// successfully.
-		agent.Logf(o.DataDir, "backfill transcript read failed: %s", errClass(err))
+		agent.Logf(o.DataDir, "backfill transcript read failed: %s", agent.ErrClass(err))
 	}
 	// The session.opened goes ahead of the session's turns, so the server
 	// knows the session's rank before it sees any turn it shares.
@@ -649,7 +297,7 @@ func isSessionID(s string) bool {
 // Only transcripts that share a first line are read in full.
 //
 // @spec: event-queue-and-backfill#backfill-skips-fork-copies
-func findForks(ts []transcript) map[string]map[string]bool {
+func findForks(ts []backfill.Session) map[string]map[string]bool {
 	type member struct {
 		path  string
 		start time.Time
@@ -657,8 +305,8 @@ func findForks(ts []transcript) map[string]map[string]bool {
 	}
 	byFirst := map[string][]*member{}
 	for _, t := range ts {
-		if st, ok := readSessionStart(t.path); ok && st.UUID != "" {
-			byFirst[st.UUID] = append(byFirst[st.UUID], &member{path: t.path, start: st.Timestamp})
+		if st, ok := readSessionStart(t.Path); ok && st.UUID != "" {
+			byFirst[st.UUID] = append(byFirst[st.UUID], &member{path: t.Path, start: st.Timestamp})
 		}
 	}
 	forks := map[string]map[string]bool{}
@@ -732,17 +380,4 @@ func lineUUIDs(path string) map[string]bool {
 			return out
 		}
 	}
-}
-
-// unread is the transcripts with no cursor: those no hook or earlier
-// backfill has read. A session's subagent transcripts are read with its
-// main one, so the main transcript's cursor decides.
-func unread(ts []transcript, cursors map[string]cursor.Cursor) []transcript {
-	var out []transcript
-	for _, t := range ts {
-		if _, ok := cursors[t.path]; !ok {
-			out = append(out, t)
-		}
-	}
-	return out
 }

@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/neo-tax/harness-plugins/internal/adapter/claudecode"
+	"github.com/neo-tax/harness-plugins/internal/backfill"
 )
 
 var agentBin, fakeBin string
@@ -136,7 +136,7 @@ func (w *world) hook(name string, extra map[string]any) {
 
 func (w *world) login() {
 	w.t.Helper()
-	before, _ := claudecode.ReadBackfillStatus(w.data)
+	before, _ := backfill.ReadStatus(w.data)
 	if out, code := w.shim("et\n", "login", "--server", w.url, "--token-stdin", "--email", "e@example.com"); code != 0 {
 		w.t.Fatalf("login exit %d: %s", code, out)
 	}
@@ -150,7 +150,7 @@ func (w *world) waitBackfill(since time.Time) {
 	w.t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		st, err := claudecode.ReadBackfillStatus(w.data)
+		st, err := backfill.ReadStatus(w.data)
 		if err == nil && st.StartedAt.After(since) && !st.FinishedAt.IsZero() {
 			return
 		}
@@ -355,7 +355,7 @@ func TestBackfillInBackground(t *testing.T) {
 	w := newWorld(t)
 	w.login()
 	w.pastSession()
-	before, _ := claudecode.ReadBackfillStatus(w.data)
+	before, _ := backfill.ReadStatus(w.data)
 	out, code := w.shim("", "backfill", "--background")
 	if code != 0 || !strings.Contains(out, "background") {
 		t.Fatalf("exit %d: %s", code, out)
