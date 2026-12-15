@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/neo-tax/harness-plugins/contract"
+	"github.com/neo-tax/harness-plugins/internal/adapter"
 	"github.com/neo-tax/harness-plugins/internal/agent"
 	"github.com/neo-tax/harness-plugins/internal/cursor"
 	"github.com/neo-tax/harness-plugins/internal/enroll"
@@ -112,7 +113,7 @@ func isHook(name string) bool {
 func emit(a *agent.Agent, name string, p payload, o HookOptions) error {
 	dev, _ := enroll.Load(o.DataDir) // events queue before enrollment; device_id is stamped at send
 	git := gitident.Identify(p.Cwd)
-	ctx := Context{DeviceID: dev.DeviceID, AgentVersion: o.AgentVersion, SessionID: p.SessionID, Now: o.Now(), Git: git}
+	ctx := Context{Context: adapter.Context{DeviceID: dev.DeviceID, AgentVersion: o.AgentVersion, SessionID: p.SessionID, Now: o.Now(), Git: git}}
 
 	// Side usage only reads transcripts, and on an exit may wait briefly for
 	// Claude Code to write its totals, so it runs before the cursor lock is

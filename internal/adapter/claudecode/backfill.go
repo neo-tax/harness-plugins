@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/neo-tax/harness-plugins/contract"
+	"github.com/neo-tax/harness-plugins/internal/adapter"
 	"github.com/neo-tax/harness-plugins/internal/agent"
 	"github.com/neo-tax/harness-plugins/internal/backfill"
 	"github.com/neo-tax/harness-plugins/internal/cursor"
@@ -194,7 +195,7 @@ func backfillOne(a *agent.Agent, path, deviceID string, copied map[string]bool, 
 	}
 	git := gitident.Identify(start.Cwd)
 	sessionID := sessionIDOf(path)
-	ctx := Context{DeviceID: deviceID, AgentVersion: o.AgentVersion, SessionID: sessionID, Now: o.Now(), copied: copied}
+	ctx := Context{Context: adapter.Context{DeviceID: deviceID, AgentVersion: o.AgentVersion, SessionID: sessionID, Now: o.Now()}, copied: copied}
 	var source *string
 	if copied != nil {
 		source = nonEmpty("fork")

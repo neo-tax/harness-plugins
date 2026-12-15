@@ -16,6 +16,7 @@ import (
 	"github.com/klauspost/compress/zstd"
 
 	"github.com/neo-tax/harness-plugins/contract"
+	"github.com/neo-tax/harness-plugins/internal/adapter"
 	"github.com/neo-tax/harness-plugins/internal/adapter/codex"
 	"github.com/neo-tax/harness-plugins/internal/cursor"
 	"github.com/neo-tax/harness-plugins/internal/gitident"
@@ -25,11 +26,11 @@ var update = flag.Bool("update", false, "rewrite expected.jsonl of anonymized fi
 
 func fixtureContext(sessionID string) codex.Context {
 	branch, head := "hook-branch", "0123456789abcdef0123456789abcdef01234567"
-	return codex.Context{
+	return codex.Context{Context: adapter.Context{
 		DeviceID: "dev_fixture", AgentVersion: "0.0.0-fixture", SessionID: sessionID,
 		Now: time.Date(2026, 12, 12, 20, 0, 0, 0, time.UTC),
 		Git: gitident.Identity{Branch: &branch, HeadSHA: &head},
-	}
+	}}
 }
 
 // meta is the part of a rollout's first line a test needs.
@@ -144,6 +145,7 @@ func compare(t *testing.T, got, want []map[string]any) {
 // @spec: codex-adapter#copied-records-skipped
 // @spec: codex-adapter#usage-mapping
 // @spec: codex-adapter#service-tier-from-settings
+// @spec: codex-adapter#tier-speed
 // @spec: codex-adapter#model-per-turn
 // @spec: codex-adapter#branch-per-turn
 // @spec: codex-adapter#rollout-version-recorded

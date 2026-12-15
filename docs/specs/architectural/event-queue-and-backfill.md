@@ -4,7 +4,7 @@ kind: architectural
 owner:
   - Firas Abuzaid
 created: 2026-10-24
-updated: 2026-11-15
+updated: 2026-12-12
 version: 7
 affects:
   - internal/queue/*.go
@@ -17,6 +17,8 @@ affects:
   - cmd/neo-tax-agent/*.go
   - plugins/claude-code/skills/backfill/SKILL.md
   - internal/adapter/claudecode/hooks.go
+  - internal/adapter/codex/hooks.go
+
 ---
 
 # Event queue and backfill

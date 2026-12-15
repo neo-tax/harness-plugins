@@ -127,19 +127,17 @@ func TestSessionStartEmitsOpened(t *testing.T) {
 	}
 }
 
-// An ephemeral thread has no rollout: its hooks still open and close it.
-// @spec: codex-adapter#no-rollout-no-turns
-func TestNoRolloutStillOpensAndCloses(t *testing.T) {
+// An ephemeral thread has no rollout, so it can have no turns: its hooks
+// send nothing, rather than an empty session for each one Codex Desktop
+// starts beside a real session.
+// @spec: codex-adapter#no-rollout-no-events
+func TestNoRolloutSendsNothing(t *testing.T) {
 	h := newHookEnv(t, true)
 	h.run("SessionStart", map[string]any{"source": "startup", "transcript_path": nil})
 	h.run("Stop", map[string]any{"transcript_path": nil})
 	h.run("SessionEnd", map[string]any{"reason": "other", "transcript_path": nil})
-	got := h.recorded()
-	if k := strings.Join(kinds(got), ","); k != "session.opened,session.closed" {
-		t.Fatalf("%s", k)
-	}
-	if got[0]["harness_version"] != nil || got[0]["entrypoint"] != nil {
-		t.Fatalf("%v", got[0])
+	if k := kinds(h.recorded()); len(k) != 0 {
+		t.Fatalf("an ephemeral thread sent %v", k)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/neo-tax/harness-plugins/internal/enroll"
+	"github.com/neo-tax/harness-plugins/internal/queue"
 )
 
 // reminderFile records when the engineer was last reminded to enroll; its
@@ -17,15 +18,16 @@ const reminderFile = "enroll-reminder"
 const reminderInterval = 24 * time.Hour
 
 // EnrollmentReminder is the SessionStart output that tells an engineer on
-// an unenrolled device to run command, or nil when the device is enrolled
-// or was reminded within the last day. Codex shows a SessionStart hook's
+// a device that cannot send to run command, or nil when the device is
+// enrolled and its key accepted, or was reminded within the last day. A
+// device cannot send before it enrolls, or after Neo.Tax rejects its key. Codex shows a SessionStart hook's
 // systemMessage to the engineer and not to the model. With hooks an admin
 // deployed and no plugin, this is the only way the engineer learns to
 // enroll.
 //
 // @spec: codex-adapter#enrollment-without-plugin
 func EnrollmentReminder(dataDir, command string, now time.Time) []byte {
-	if _, err := enroll.Load(dataDir); err == nil {
+	if _, err := enroll.Load(dataDir); err == nil && !queue.New(dataDir).NeedsEnrollment() {
 		return nil
 	}
 	path := filepath.Join(dataDir, reminderFile)
@@ -45,6 +47,6 @@ func EnrollmentReminder(dataDir, command string, now time.Time) []byte {
 	}
 	b, _ := json.Marshal(struct {
 		SystemMessage string `json:"systemMessage"`
-	}{"Neo.Tax isn't receiving this machine's Codex session metadata yet. To enroll, run this in a terminal: " + command})
+	}{"Neo.Tax isn't receiving this machine's Codex session metadata. To enroll, run this in a terminal: " + command})
 	return b
 }

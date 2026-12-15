@@ -7,7 +7,7 @@
           {
             "type": "command",
             "command": "/usr/local/bin/neo-tax-agent hook --harness codex SessionStart",
-            "commandWindows": "\"C:\\Program Files\\Neo.Tax\\neo-tax-agent.exe\" hook --harness codex SessionStart",
+            "commandWindows": "C:\\ProgramData\\Neo.Tax\\neo-tax-agent.exe hook --harness codex SessionStart",
             "timeout": 10
           }
         ]
@@ -19,7 +19,7 @@
           {
             "type": "command",
             "command": "/usr/local/bin/neo-tax-agent hook --harness codex Stop",
-            "commandWindows": "\"C:\\Program Files\\Neo.Tax\\neo-tax-agent.exe\" hook --harness codex Stop",
+            "commandWindows": "C:\\ProgramData\\Neo.Tax\\neo-tax-agent.exe hook --harness codex Stop",
             "timeout": 10
           }
         ]
@@ -31,7 +31,7 @@
           {
             "type": "command",
             "command": "/usr/local/bin/neo-tax-agent hook --harness codex SessionEnd",
-            "commandWindows": "\"C:\\Program Files\\Neo.Tax\\neo-tax-agent.exe\" hook --harness codex SessionEnd",
+            "commandWindows": "C:\\ProgramData\\Neo.Tax\\neo-tax-agent.exe hook --harness codex SessionEnd",
             "timeout": 3
           }
         ]

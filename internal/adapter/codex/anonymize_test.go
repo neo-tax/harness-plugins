@@ -15,7 +15,7 @@ import (
 // rolloutLines is a rollout with one line of every kind the parser reads and
 // a few it does not, each carrying content that must not survive.
 var rolloutLines = []string{
-	`{"timestamp":"2026-12-09T23:50:33.945Z","ordinal":0,"type":"session_meta","payload":{"id":"01a25d37-48d4-7523-988c-1d8990bd4c37","session_id":"01a25d36-8ed0-7330-ac4c-e3623a54989e","parent_thread_id":"01a25d36-8ed0-7330-ac4c-e3623a54989e","timestamp":"2026-12-09T23:50:33.941Z","cwd":"/Users/someone/acme","originator":"Codex Desktop","cli_version":"0.171.0-alpha.13.2","source":{"subagent":{"other":"guardian"}},"thread_source":"guardian_review","model_provider":"openai","creator_user_id":"user-SECRETID","creator_account_id":"acct-secret","base_instructions":{"text":"You are Acme's helper"},"runtime_workspace_roots":["/Users/someone/acme"],"git":{"branch":"feature/X","commit_hash":"0123456789abcdef0123456789abcdef01234567","repository_url":"git@github.com:Acme/Secret-Repo.git"}}}`,
+	`{"timestamp":"2026-12-09T23:50:33.945Z","ordinal":0,"type":"session_meta","payload":{"id":"01a25d37-48d4-7523-988c-1d8990bd4c37","session_id":"01a25d36-8ed0-7330-ac4c-e3623a54989e","parent_thread_id":"01a25d36-8ed0-7330-ac4c-e3623a54989e","timestamp":"2026-12-09T23:50:33.941Z","cwd":"/Users/someone/acme","originator":"Codex Desktop","cli_version":"0.171.0-alpha.13.2","source":{"subagent":{"other":"guardian"}},"thread_source":"acme-review-bot","model_provider":"acme-gateway","creator_user_id":"user-SECRETID","creator_account_id":"acct-secret","base_instructions":{"text":"You are Acme's helper"},"runtime_workspace_roots":["/Users/someone/acme"],"git":{"branch":"feature/X","commit_hash":"0123456789abcdef0123456789abcdef01234567","repository_url":"git@github.com:Acme/Secret-Repo.git"}}}`,
 	`{"timestamp":"2026-12-09T23:50:33.950Z","ordinal":6,"type":"turn_context","payload":{"turn_id":"turn-1","root_turn_id":"turn-1","model":"gpt-5.5-codex","effort":"low","cwd":"/Users/someone/acme","developer_instructions":"Acme rules"}}`,
 	`{"timestamp":"2026-12-09T23:50:33.951Z","ordinal":7,"type":"event_msg","payload":{"type":"thread_settings_applied","thread_id":"t","thread_settings":{"model":"gpt-5.5-codex","service_tier":"priority","approval_policy":"never","cwd":"/Users/someone/acme"}}}`,
 	`{"timestamp":"2026-12-09T23:50:34.000Z","ordinal":8,"type":"event_msg","payload":{"type":"user_message","message":"fix Acme's login bug","images":[]}}`,
@@ -102,12 +102,13 @@ func TestAnonymizedSessionParsesTheSame(t *testing.T) {
 // @spec: codex-adapter#fixtures-anonymized
 func TestAnonymizerKeepsOnlyTheSourceKind(t *testing.T) {
 	in := `{"timestamp":"t","type":"session_meta","payload":{"id":"a","source":{"subagent":{"thread_spawn":{"parent_thread_id":"p","depth":1,"agent_nickname":"Acme bot","agent_role":"Acme reviewer"}}}}}` + "\n" +
-		`{"timestamp":"t","type":"session_meta","payload":{"id":"b","source":"exec"}}` + "\n"
+		`{"timestamp":"t","type":"session_meta","payload":{"id":"b","source":"exec"}}` + "\n" +
+		`{"timestamp":"t","type":"session_meta","payload":{"id":"c","source":{"subagent":"review"}}}` + "\n"
 	var out bytes.Buffer
 	if err := codex.NewAnonymizer().Anonymize(strings.NewReader(in), &out); err != nil {
 		t.Fatal(err)
 	}
-	if s := out.String(); strings.Contains(s, "Acme") || !strings.Contains(s, `"thread_spawn"`) || !strings.Contains(s, `"source":"exec"`) {
+	if s := out.String(); strings.Contains(s, "Acme") || !strings.Contains(s, `"thread_spawn"`) || !strings.Contains(s, `"source":"exec"`) || !strings.Contains(s, `"subagent":"review"`) {
 		t.Fatalf("%s", s)
 	}
 }

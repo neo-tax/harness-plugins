@@ -14,7 +14,7 @@ import (
 
 const (
 	posixAgent   = "/usr/local/bin/neo-tax-agent"
-	windowsAgent = `"C:\Program Files\Neo.Tax\neo-tax-agent.exe"`
+	windowsAgent = `C:\ProgramData\Neo.Tax\neo-tax-agent.exe`
 )
 
 // handler is one hook as Codex reads it, with the agent path cut off the
@@ -116,6 +116,13 @@ func TestManagedHooksMatchThePlugin(t *testing.T) {
 	requirements, s := readTOML(t)
 	if !reflect.DeepEqual(requirements, plugin) {
 		t.Errorf("requirements.toml %+v\nplugin %+v", requirements, plugin)
+	}
+	// Codex runs commandWindows through the engineer's shell: cmd /C, or
+	// PowerShell -Command when that is their shell. A quoted path is a
+	// string expression to PowerShell and `&` is a syntax error to cmd, so
+	// only a path with no spaces and no quotes runs in both.
+	if strings.ContainsAny(windowsAgent, ` "'&`) {
+		t.Errorf("Windows agent path %s does not run in both cmd and PowerShell", windowsAgent)
 	}
 	// Engineers cannot turn the hooks off.
 	if !regexp.MustCompile(`(?m)^\[features\]\nhooks = true$`).MatchString(s) {

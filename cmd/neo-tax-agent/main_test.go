@@ -291,7 +291,8 @@ func TestCodexLogin(t *testing.T) {
 	}
 	// The form or prompt says beforehand what the backfill sends, for
 	// Codex: rollouts record no pull requests, so the notice names none.
-	said := backfillNotice("codex")
+	h, _ := lookupHarness("codex")
+	said := backfillNotice(h)
 	if !strings.Contains(said, "every Codex session already on this machine") || strings.Contains(said, "pull requests") || !strings.Contains(said, "never sent") {
 		t.Fatalf("notice %q", said)
 	}
@@ -340,6 +341,12 @@ func TestCodexTerminalCommand(t *testing.T) {
 	}
 	if c := terminalCommand("claude-code", "/d", ""); !strings.Contains(c, " login --harness claude-code --data-dir /d") {
 		t.Fatalf("%q", c)
+	}
+	// It runs this binary the way the platform's terminal needs, like every
+	// other command the agent tells an engineer to run (PowerShell's `& "..."`
+	// on Windows).
+	if c, self := terminalCommand("codex", "/d", ""), selfCommand(""); !strings.HasPrefix(c, self) {
+		t.Fatalf("%q does not start with %q", c, self)
 	}
 }
 

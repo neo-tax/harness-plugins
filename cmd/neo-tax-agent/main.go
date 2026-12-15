@@ -176,9 +176,52 @@ func otelHeadersFailure(err error) string {
 	}
 }
 
-// harnessNames are the harnesses the agent has an adapter for, by the name
-// --harness or NEO_TAX_HARNESS selects, with the name engineers know them by.
-var harnessNames = map[string]string{claudecode.Harness: "Claude Code", codex.Harness: "Codex"}
+// harness is what the commands need to know about a harness the agent has
+// an adapter for.
+type harness struct {
+	id   string // as --harness and NEO_TAX_HARNESS name it
+	name string // as engineers know it
+	// dataDir is the agent's data directory, given the --data-dir flag.
+	dataDir func(flagValue string) string
+	// accountEmail offers the harness account's email at login; nil when
+	// the harness keeps none on disk.
+	accountEmail func() string
+	// login and backfillAgain are how the engineer enrolls and runs a
+	// backfill again; retry completes "Run ... again" after a login.
+	login, retry, backfillAgain string
+	// sessionMetadata is what a backfilled session's metadata holds besides
+	// when it ran and its models and token counts.
+	sessionMetadata string
+	backfill        func(ctx context.Context, dataDir string, restart bool, out io.Writer) error
+}
+
+// lookupHarness is the harness --harness or NEO_TAX_HARNESS named.
+func lookupHarness(id string) (harness, bool) {
+	switch id {
+	case claudecode.Harness:
+		return harness{
+			id: id, name: "Claude Code", dataDir: dataDir, accountEmail: claudecode.AccountEmail,
+			login: "neo-tax:login", retry: "/neo-tax:login in Claude Code", backfillAgain: "neo-tax:backfill",
+			sessionMetadata: "its repository, branches, and commit, and the pull requests it linked",
+			backfill: func(ctx context.Context, d string, restart bool, out io.Writer) error {
+				return claudecode.Backfill(ctx, claudecode.BackfillOptions{DataDir: d, AgentVersion: Version, Out: out, Restart: restart})
+			},
+		}, true
+	case codex.Harness:
+		// A Codex engineer may have no plugin, and so no skills: they run
+		// this binary's commands.
+		login, again := selfCommand("login --harness codex"), selfCommand("backfill --harness codex")
+		return harness{
+			id: id, name: "Codex", dataDir: codexDataDir,
+			login: login, retry: login + " in a terminal", backfillAgain: again,
+			sessionMetadata: "its repository, branches, and commit", // rollouts record no pull requests
+			backfill: func(ctx context.Context, d string, restart bool, out io.Writer) error {
+				return codex.Backfill(ctx, codex.BackfillOptions{DataDir: d, AgentVersion: Version, Out: out, Restart: restart, Again: again})
+			},
+		}, true
+	}
+	return harness{}, false
+}
 
 // harnessFlag registers --harness on fs, defaulting to NEO_TAX_HARNESS and
 // then to Claude Code, whose plugin predates the flag.
@@ -205,7 +248,7 @@ func hook(args []string, stdin io.Reader, stdout io.Writer) int {
 	name := fs.Arg(0)
 	switch *harness {
 	case codex.Harness:
-		d := harnessDataDir(*harness, *dir)
+		d := codexDataDir(*dir)
 		if d == "" || !codex.IsHook(name) {
 			return 0
 		}
@@ -225,7 +268,8 @@ func hook(args []string, stdin io.Reader, stdout io.Writer) int {
 		}
 		if name == "SessionStart" {
 			// @spec: codex-adapter#enrollment-without-plugin
-			stdout.Write(codex.EnrollmentReminder(d, loginCommand(codex.Harness), time.Now()))
+			h, _ := lookupHarness(codex.Harness)
+			stdout.Write(codex.EnrollmentReminder(d, h.login, time.Now()))
 		}
 		return 0
 	case claudecode.Harness:
@@ -267,14 +311,6 @@ var startHook = func(harness, dataDir, name string, payload []byte) error {
 	return errors.Join(werr, w.Close(), cmd.Process.Release())
 }
 
-// harnessDataDir is the agent's data directory for a harness.
-func harnessDataDir(harness, flagValue string) string {
-	if harness == codex.Harness {
-		return codexDataDir(flagValue)
-	}
-	return dataDir(flagValue)
-}
-
 // codexDataDir is the agent's data directory under Codex: the one Codex
 // gives the neo-tax@neo-tax-plugins plugin, whether the hooks come from the
 // plugin or from an admin, so both share one device and one queue. The
@@ -289,13 +325,9 @@ func codexDataDir(flagValue string) string {
 	if d := os.Getenv("NEO_TAX_DATA_DIR"); d != "" {
 		return d
 	}
-	home := os.Getenv("CODEX_HOME")
+	home := codex.Home()
 	if home == "" {
-		h, err := os.UserHomeDir()
-		if err != nil {
-			return ""
-		}
-		home = filepath.Join(h, ".codex")
+		return ""
 	}
 	return filepath.Join(home, "plugins", "data", "neo-tax-neo-tax-plugins")
 }
@@ -303,7 +335,7 @@ func codexDataDir(flagValue string) string {
 func login(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("login", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	harness := harnessFlag(fs)
+	id := harnessFlag(fs)
 	dir := fs.String("data-dir", "", "agent data directory (default: the harness's plugin data directory)")
 	server := fs.String("server", os.Getenv("NEO_TAX_SERVER"), "enrollment server base URL")
 	tokenStdin := fs.Bool("token-stdin", false, "read the enrollment token from stdin (for scripts; never on the command line)")
@@ -311,16 +343,12 @@ func login(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	_, ok := harnessNames[*harness]
+	h, ok := lookupHarness(*id)
 	if !ok {
-		fmt.Fprintf(stderr, "neo-tax-agent: unknown harness %q; use claude-code or codex\n", *harness)
+		fmt.Fprintf(stderr, "neo-tax-agent: unknown harness %q; use claude-code or codex\n", *id)
 		return 2
 	}
-	d := harnessDataDir(*harness, *dir)
-	accountEmail := claudecode.AccountEmail
-	if *harness == codex.Harness {
-		accountEmail = nil // Codex keeps no account email on disk
-	}
+	d := h.dataDir(*dir)
 	if d == "" {
 		fmt.Fprintln(stderr, "neo-tax-agent: no agent data directory; pass --data-dir")
 		return 2
@@ -376,11 +404,11 @@ func login(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// never passes through the harness conversation.
 	err := enroll.Login(context.Background(), enroll.Options{
 		DataDir: d, Server: *server, Token: token, Email: *email,
-		Harness: *harness, HarnessName: harnessNames[*harness], Retry: loginRetry(*harness), AgentVersion: Version,
-		AccountEmail: accountEmail,
+		Harness: h.id, HarnessName: h.name, Retry: h.retry, AgentVersion: Version,
+		AccountEmail: h.accountEmail,
 		Interactive:  interactive, In: stdin, Out: stdout, ReadSecret: readSecret,
-		Browser: !interactive, OpenURL: browserOpener(), TerminalCommand: terminalCommand(*harness, d, *server),
-		Notice: backfillNotice(*harness),
+		Browser: !interactive, OpenURL: browserOpener(), TerminalCommand: terminalCommand(h.id, d, *server),
+		Notice: backfillNotice(h),
 		HTTP:   &http.Client{Timeout: 30 * time.Second},
 	})
 	switch {
@@ -395,15 +423,11 @@ func login(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// @spec: event-queue-and-backfill#backfill-after-login
 	// @spec: device-enrollment#backfill-after-interactive-login
 	// @spec: codex-adapter#backfill-after-login
-	if err := startBackfill(*harness, d, false); err != nil {
-		again := "neo-tax:backfill"
-		if *harness == codex.Harness {
-			again = selfCommand("backfill --harness codex")
-		}
-		fmt.Fprintf(stderr, "neo-tax-agent: could not start the backfill; run %s: %v\n", again, err)
+	if err := startBackfill(h.id, d, false); err != nil {
+		fmt.Fprintf(stderr, "neo-tax-agent: could not start the backfill; run %s: %v\n", h.backfillAgain, err)
 		return 0
 	}
-	fmt.Fprintln(stdout, "Sending Neo.Tax the usage metadata of your past "+harnessNames[*harness]+" sessions in the background. "+neverSent)
+	fmt.Fprintln(stdout, "Sending Neo.Tax the usage metadata of your past "+h.name+" sessions in the background. "+neverSent)
 	return 0
 }
 
@@ -411,12 +435,8 @@ func login(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // also sends their past sessions, which the backfill after login does.
 //
 // @spec: device-enrollment#backfill-disclosed-before-enrolling
-func backfillNotice(harness string) string {
-	what := "its repository, branches, and commit, and the pull requests it linked"
-	if harness == codex.Harness {
-		what = "its repository, branches, and commit" // rollouts record no pull requests
-	}
-	return "Enrolling also sends Neo.Tax the metadata of every " + harnessNames[harness] + " session already on this machine, from every project: when each ran, its models and token counts, " + what + ". " + neverSent
+func backfillNotice(h harness) string {
+	return "Enrolling also sends Neo.Tax the metadata of every " + h.name + " session already on this machine, from every project: when each ran, its models and token counts, " + h.sessionMetadata + ". " + neverSent
 }
 
 // neverSent closes every message that says session metadata is being sent,
@@ -440,41 +460,11 @@ func browserOpener() func(string) error {
 // terminal: this binary, with the data directory the harness would use and
 // the server this login was pointed at, which their shell may not set.
 func terminalCommand(harness, dataDir, server string) string {
-	self, err := os.Executable()
-	if err != nil {
-		self = "neo-tax-agent"
-	}
-	c := shellQuote(self) + " login --harness " + harness + " --data-dir " + shellQuote(dataDir)
+	c := selfCommand("login --harness " + harness + " --data-dir " + shellQuote(dataDir))
 	if server != "" && server != enroll.DefaultServer {
 		c += " --server " + shellQuote(server)
 	}
 	return c
-}
-
-// loginRetry is how an engineer logs in again, completing "Run ... again":
-// Claude Code's login skill, or for Codex, whose engineer may have no
-// plugin and so no skill, this binary's login command.
-func loginRetry(harness string) string {
-	if harness == codex.Harness {
-		return loginCommand(harness) + " in a terminal"
-	}
-	return ""
-}
-
-// loginHint is how an engineer enrolls: Claude Code's login skill, or this
-// binary's login command for Codex.
-func loginHint(harness string) string {
-	if harness == codex.Harness {
-		return loginCommand(harness)
-	}
-	return "neo-tax:login"
-}
-
-// loginCommand is the command that enrolls this device for harness, as an
-// engineer would type it in a terminal: this binary, wherever an admin or
-// the plugin put it.
-func loginCommand(harness string) string {
-	return selfCommand("login --harness " + harness)
 }
 
 // selfCommand is this binary run with args, as an engineer would type it in
@@ -522,19 +512,19 @@ var startBackfill = func(harness, dataDir string, restart bool) error {
 func backfillCommand(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("backfill", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	harness := harnessFlag(fs)
+	id := harnessFlag(fs)
 	dir := fs.String("data-dir", "", "agent data directory (default: the harness's plugin data directory)")
 	background := fs.Bool("background", false, "start the backfill detached and return")
 	restart := fs.Bool("restart", false, "ignore a paused backfill and start over from the newest transcript")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	name, ok := harnessNames[*harness]
+	h, ok := lookupHarness(*id)
 	if !ok {
-		fmt.Fprintf(stderr, "neo-tax-agent: unknown harness %q; use claude-code or codex\n", *harness)
+		fmt.Fprintf(stderr, "neo-tax-agent: unknown harness %q; use claude-code or codex\n", *id)
 		return 2
 	}
-	d := harnessDataDir(*harness, *dir)
+	d := h.dataDir(*dir)
 	if d == "" {
 		fmt.Fprintln(stderr, "neo-tax-agent: no agent data directory; pass --data-dir")
 		return 2
@@ -545,25 +535,20 @@ func backfillCommand(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout, "A backfill is already running.")
 			return 0
 		case errors.Is(err, backfill.ErrCannotSend):
-			fmt.Fprintf(stderr, "neo-tax-agent: %v: run %s\n", err, loginHint(*harness))
+			fmt.Fprintf(stderr, "neo-tax-agent: %v: run %s\n", err, h.login)
 			return 1
 		case err != nil:
 			fmt.Fprintln(stderr, "neo-tax-agent:", err)
 			return 1
 		}
-		if err := startBackfill(*harness, d, *restart); err != nil {
+		if err := startBackfill(h.id, d, *restart); err != nil {
 			fmt.Fprintln(stderr, "neo-tax-agent: could not start the backfill:", err)
 			return 1
 		}
-		fmt.Fprintln(stdout, "Started sending Neo.Tax the usage metadata of your "+name+" sessions in the background. "+neverSent)
+		fmt.Fprintln(stdout, "Started sending Neo.Tax the usage metadata of your "+h.name+" sessions in the background. "+neverSent)
 		return 0
 	}
-	var err error
-	if *harness == codex.Harness {
-		err = codex.Backfill(context.Background(), codex.BackfillOptions{DataDir: d, AgentVersion: Version, Out: stdout, Restart: *restart, Again: selfCommand("backfill --harness codex")})
-	} else {
-		err = claudecode.Backfill(context.Background(), claudecode.BackfillOptions{DataDir: d, AgentVersion: Version, Out: stdout, Restart: *restart})
-	}
+	err := h.backfill(context.Background(), d, *restart, stdout)
 	if errors.Is(err, backfill.ErrRunning) {
 		fmt.Fprintln(stdout, "A backfill is already running.")
 		return 0
@@ -579,7 +564,7 @@ func backfillCommand(args []string, stdout, stderr io.Writer) int {
 		}
 		agent.Logf(d, "backfill failed: %s", reason)
 		if errors.Is(err, backfill.ErrCannotSend) {
-			fmt.Fprintf(stderr, "neo-tax-agent: %v: run %s\n", err, loginHint(*harness))
+			fmt.Fprintf(stderr, "neo-tax-agent: %v: run %s\n", err, h.login)
 			return 1
 		}
 		fmt.Fprintln(stderr, "neo-tax-agent:", err)

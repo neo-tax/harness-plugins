@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/neo-tax/harness-plugins/internal/backfill"
+	"github.com/neo-tax/harness-plugins/internal/queue"
 )
 
 const codexFixture = "../internal/adapter/codex/testdata/fixtures/synthetic-0.177.3"
@@ -207,7 +208,8 @@ func TestCodexBackfillAfterLogin(t *testing.T) {
 }
 
 // A hook returns at once even when Neo.Tax stalls, because the detached
-// agent, not the hook's own process, flushes; the turns still arrive.
+// agent, not the hook's own process, flushes; when that flush times out,
+// the turns stay queued for a later flush, with a backoff recorded.
 // @spec: codex-adapter#hooks-hand-off
 func TestCodexHookReturnsWhileIngestStalls(t *testing.T) {
 	w := newCodexWorld(t)
@@ -217,8 +219,23 @@ func TestCodexHookReturnsWhileIngestStalls(t *testing.T) {
 	w.waitFor(1)
 	w.fault("stall", 1)
 	w.hook("Stop", map[string]any{"turn_id": "turn-2"}) // fails if it takes 2s
-	// Past the stalled flush's 15s timeout.
-	time.Sleep(16 * time.Second)
+	q := queue.New(w.dataDir())
+	// The stalled flush gives up after 15s.
+	deadline := time.Now().Add(25 * time.Second)
+	for q.State().NextAttemptAt.IsZero() {
+		if time.Now().After(deadline) {
+			t.Fatal("the stalled flush never gave up")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if !q.SessionIDs()[w.session] {
+		t.Fatalf("the session's turns are not queued after the stalled flush: %v", q.SessionIDs())
+	}
+	// Clear the backoff; the next hook's flush sends every queued turn.
+	if err := q.Enrolled(); err != nil {
+		t.Fatal(err)
+	}
+	w.hook("Stop", map[string]any{"turn_id": "turn-2"})
 	if k := kinds(w.waitFor(5)); k != "opened,turn,turn,turn,turn" {
 		t.Fatalf("recorded %s", k)
 	}
