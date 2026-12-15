@@ -88,7 +88,7 @@ The Codex plugin runs on macOS and Linux. On Windows, use the managed hooks your
 
 ### Across your organization, in Codex
 
-Deploy the agent and its hooks through device management, as [`deploy/codex/README.md`](deploy/codex/README.md) describes. Codex trusts hooks an admin deploys without asking each engineer, and they work on macOS, Linux, and Windows. Each engineer then runs `neo-tax-agent login --harness codex` once per machine; Codex reminds them until they do.
+Deploy the agent and its hooks through device management, as [`deploy/codex/README.md`](deploy/codex/README.md) describes. Codex trusts hooks an admin deploys without asking each engineer, and they work on macOS, Linux, and Windows. Each engineer then runs `neo-tax-agent login --harness codex` once per machine, separately from any Claude Code enrollment; Codex reminds them until they do.
 
 ### Across your organization, in Claude Code
 
@@ -106,7 +106,7 @@ Add this to your Claude Code [managed settings](https://docs.claude.com/en/docs/
 }
 ```
 
-Each engineer still runs `/neo-tax:login` once per machine. Nothing is sent from a machine that hasn't enrolled.
+Each engineer still runs `/neo-tax:login` once per machine, separately from any Codex enrollment. Nothing is sent from a machine that hasn't enrolled.
 
 [`deploy/claude-code/README.md`](deploy/claude-code/README.md) covers where to put managed settings (the Claude admin console or device management), what engineers see, and what to check before rolling out.
 

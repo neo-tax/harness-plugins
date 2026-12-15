@@ -99,7 +99,7 @@ Leave the **Office Agents** form empty for now. Neo.Tax doesn't accept its telem
 
 **Telemetry starts at the next launch.** Most managed settings reach running sessions within the hour, but exporter changes apply only when Claude Code next starts.
 
-**Enrollment is still manual.** The plugin installs everywhere, but each engineer runs `/neo-tax:login` once per machine with the enrollment token you circulate. Nothing is sent from a machine that hasn't enrolled: neither the plugin's session metadata nor Claude Code's telemetry.
+**Enrollment is still manual.** The plugin installs everywhere, but each engineer runs `/neo-tax:login` once per machine with the enrollment token you circulate, and again in Codex if they use it too: each harness enrolls its own device. Nothing is sent from a machine that hasn't enrolled: neither the plugin's session metadata nor Claude Code's telemetry.
 
 ## Things to check before deploying
 
