@@ -30,6 +30,11 @@ teams = ["AIT"]
 
 # No [ci]: CI is GitHub Actions only, which the factory does not read yet (FAC-19).
 
+# An install moves only when a release pins the marketplace on main to a new tag, so a merged change is
+# not live yet and no check on its commit says when it is: no `checks`, so a person says so.
+[production]
+branches = ["main"]
+
 # What carries risk here is what leaves an engineer's machine and what every install picks up. The
 # allowlist is the privacy statement, the contract is pinned by platform-new's server, and the
 # marketplace pin moves every install. Nothing here is hard to undo before a release, so nothing

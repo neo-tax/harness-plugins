@@ -1,0 +1,42 @@
+# Refuses the merge of a pull request that waits for another one to be live, once a repository makes
+# `can_merge` a required check. It fails while the pull request has the `waiting` label, or while a
+# box is unticked in the list FD Factory keeps between its two marks in the description. Any other
+# pull request passes.
+#
+# The same file in every repository FD Factory works on, copied unchanged from neo-tax/fd-factory.
+# It reads only the event GitHub hands it: no secret, no checkout, and no call to the factory, so an
+# outage of the factory never holds an ordinary pull request.
+name: Can merge
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled]
+  # A merge queue asks for the check again on its own commit. A pull request enters the queue only
+  # once the check passed on it, and the queue's event carries neither its labels nor its
+  # description, so this run passes: a label added to one already in the queue does not hold it.
+  merge_group:
+
+permissions: {}
+
+jobs:
+  can_merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Look for the waiting label and unticked boxes
+        shell: bash
+        run: |
+          waiting=$(jq '[.pull_request.labels[]?.name] | any(. == "waiting")' "$GITHUB_EVENT_PATH")
+          unticked=$(jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" | awk '
+            index($0, "<!-- fd-factory:before-merge -->") { listed = 1 }
+            index($0, "<!-- /fd-factory:before-merge -->") { listed = 0 }
+            listed && /^[ \t]*[-*+] \[ \]/
+          ')
+          if [ "$waiting" = true ]; then
+            echo "::error::This pull request waits for another one to be live. FD Factory removes the waiting label once it is; removing the label by hand lets this one merge now."
+          fi
+          if [ -n "$unticked" ]; then
+            echo "::error::The description lists something to confirm before this merges. Tick each box once it is true."
+            echo "$unticked"
+          fi
+          [ "$waiting" = false ] && [ -z "$unticked" ]
