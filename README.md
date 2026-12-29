@@ -10,7 +10,7 @@ This page is written for engineers and IT or security admins evaluating the plug
 
 ## What it collects
 
-| Sent to Neo.Tax | Never leaves the machine |
+| Sent by the plugin to Neo.Tax | Excluded from plugin reporting |
 | --- | --- |
 | Token counts per model response, split by cache tier | Prompt text |
 | Model name and pricing tier (e.g. fast mode) | Response text |
@@ -31,23 +31,24 @@ A few fields can identify a person even though they aren't meant to: branch name
 ## How it works
 
 1. An admin creates an enrollment token in Neo.Tax and shares it with their team.
-2. Each engineer installs the plugin and runs `/neo-tax:login`. A browser page opens where they paste the token and confirm their email. The machine gets its own key, which can only submit session metadata.
+2. Each engineer installs the plugin and runs `/neo-tax:login`. A browser page opens where they paste the token and confirm their email. The device receives its own key to submit session metadata and, when configured, obtain a telemetry credential or a Gateway key.
 3. From then on, Claude Code runs the plugin at the start and end of each session and after each response. The plugin reads Claude Code's local session log, keeps only the allowlisted fields, queues them on disk, and sends them in batches.
 4. On login, the plugin also backfills metadata for past Claude Code sessions on the machine, so Neo.Tax can see earlier usage.
 
-The plugin is designed to stay out of the way. It runs in the background, never blocks Claude Code, and if it can't download, enroll, or reach Neo.Tax, it fails quietly and retries later.
+Session reporting runs in the background and retries when Neo.Tax is unavailable. When a Managed gateway is configured, Claude Code also runs the agent to obtain its Gateway key for model calls.
 
 ### Network access
 
 | Destination | When |
 | --- | --- |
 | `github.com` (this repository's releases) | Once per plugin version, to download the agent binary. The download is checked against the release's SHA-256 checksums. |
-| `api.neo.tax/harness` | At login, and when sending session metadata. |
+| `api.neo.tax/harness` | At enrollment and when sending session metadata. Also when fetching a telemetry credential or a Gateway key, if configured. |
 | `api.neo.tax/otlp` | Only if your organization turns on Claude Code's own telemetry (see below). |
+| `openrouter.ai` | With a Managed gateway, the agent checks the cached Gateway key and Claude Code sends its model requests through the OpenRouter organization Neo.Tax manages. See [Managed gateway privacy](PRIVACY.md#managed-gateway). |
 
 ### Files on disk
 
-Everything lives in the harness's plugin data directory, `~/.claude/plugins/data/neo-tax-neo-tax-plugins/` for Claude Code and `~/.codex/plugins/data/neo-tax-neo-tax-plugins/` for Codex: the downloaded agent binary, the device key, the outgoing queue, a record of how far each session log has been read, and a log file. The log never contains prompt text, response text, tool inputs, or file paths.
+Everything lives in the harness's plugin data directory, `~/.claude/plugins/data/neo-tax-neo-tax-plugins/` for Claude Code and `~/.codex/plugins/data/neo-tax-neo-tax-plugins/` for Codex: the downloaded agent binary, the device key, the outgoing queue, a record of how far each session log has been read, and a log file. With a Managed gateway, the Claude Code data directory also holds the cached Gateway key in `gateway-key.json`. The log never contains prompt text, response text, tool inputs, or file paths.
 
 ## See exactly what it sends
 

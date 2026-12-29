@@ -207,6 +207,19 @@ type TelemetryCredentialResponse struct {
 	ExpiresAt           time.Time `json:"expires_at"`
 }
 
+// GatewayKeyRequest asks for a Gateway key; the device key travels as the
+// bearer token, not in the body.
+type GatewayKeyRequest struct {
+	ContractVersion string `json:"contract_version"`
+}
+
+// GatewayKeyResponse is a Gateway key and the base URL to call models
+// through with it.
+type GatewayKeyResponse struct {
+	GatewayKey string `json:"gateway_key"`
+	BaseURL    string `json:"base_url"`
+}
+
 // SchemaFields returns, for each event kind, the sorted names of every field
 // the session event schema permits that kind to carry: the envelope's
 // properties plus the kind's own.

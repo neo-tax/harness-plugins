@@ -4,11 +4,12 @@ kind: architectural
 owner:
   - Firas Abuzaid
 created: 2026-10-24
-updated: 2026-12-09
-version: 8
+updated: 2026-12-29
+version: 10
 affects:
   - internal/queue/*.go
   - internal/enroll/*.go
+  - internal/gateway/*.go
   - internal/ingest/*.go
   - internal/telemetry/*.go
   - internal/adapter/claudecode/account.go
@@ -25,21 +26,21 @@ Governs how a device obtains its device key: the enrollment token an admin mints
 
 - `enrollment-is-the-only-way-to-get-a-key`(tested): A device key is issued only by exchanging an enrollment token; no other path mints one.
 - `token-scope`(built): An enrollment token can do nothing except enroll devices into the one organization it was minted for.
-  - status-reason: unmerged: built in platform-new #5601, which is still open, and tested there in projects/server/test/test-new/harness-ingest/harness-ingest.controller.spec.ts: a token enrolls devices into its own organization only
+  - status-reason: implemented in merged platform-new #5601 and tested there in projects/server/test/test-new/harness-ingest/harness-ingest.controller.spec.ts: a token enrolls devices into its own organization only
 - `token-use-count-chosen-at-mint`(built): An admin chooses at mint time whether a token is single-use or multi-use.
-  - status-reason: unmerged: built in platform-new #5737, stacked on #5601, both still open; the admin chooses in Organization Settings (projects/web-app/src/shared/organisms/organization-settings/HarnessEnrollmentSettings.tsx, tested in its __tests__/HarnessEnrollmentSettings.spec.tsx), and single_use is enforced by a conditional update, tested in projects/server/test/test-new/harness-ingest/harness-ingest.controller.spec.ts
+  - status-reason: implemented in merged platform-new #5737 on top of #5601. The admin chooses in Organization Settings (projects/web-app/src/shared/organisms/organization-settings/HarnessEnrollmentSettings.tsx, tested in its __tests__/HarnessEnrollmentSettings.spec.tsx), and single_use is enforced by a conditional update, tested in projects/server/test/test-new/harness-ingest/harness-ingest.controller.spec.ts
 - `token-default-expiry`(built): An enrollment token expires seven days after mint unless the admin sets a different expiry, of at most 90 days.
-  - status-reason: unmerged: built in platform-new #5737, stacked on #5601, both still open; the default and the 90-day ceiling are tested in projects/server/test/test-new/harness-ingest/harness-ingest.controller.spec.ts
+  - status-reason: implemented in merged platform-new #5737 on top of #5601. The default and the 90-day ceiling are tested in projects/server/test/test-new/harness-ingest/harness-ingest.controller.spec.ts
 - `token-revocable`(built): An admin can revoke an enrollment token before it expires, and revoking it does not affect devices already enrolled with it.
-  - status-reason: unmerged: built in platform-new #5737, stacked on #5601, both still open; revoked from Organization Settings, and tested in projects/server/test/test-new/harness-ingest/harness-ingest.controller.spec.ts
+  - status-reason: implemented in merged platform-new #5737 on top of #5601. Tokens are revoked from Organization Settings, and tested in projects/server/test/test-new/harness-ingest/harness-ingest.controller.spec.ts
 - `token-org-admin-only`(built): Only an admin of a token's organization can mint, list, or revoke its enrollment tokens; a Neo.Tax super user impersonating that admin cannot.
-  - status-reason: unmerged: built in platform-new #5737, stacked on #5601, both still open; tested in projects/server/test/test-new/harness-ingest/harness-enrollment-tokens.resolver.spec.ts, and platform-new's docs/specs/product/platform/ai-tokens-enrollment.spec.md owns the admin experience
-- `device-key-scope`(built): A device key authorizes session ingest only; it cannot read or write any other Neo.Tax resource.
-  - status-reason: unmerged: built in platform-new #5601, which is still open, and tested there in projects/server/test/test-new/harness-ingest/harness-ingest.controller.spec.ts; only the harness ingest route looks a credential up in harness_devices
+  - status-reason: implemented in merged platform-new #5737 on top of #5601. Tested in projects/server/test/test-new/harness-ingest/harness-enrollment-tokens.resolver.spec.ts, and platform-new's docs/specs/product/platform/ai-tokens-enrollment.spec.md owns the admin experience
+- `device-key-scope`(built): A device key authorizes session ingest, the telemetry credential exchange, and the Gateway key exchange for that device. Its scope excludes other Neo.Tax resources.
+  - status-reason: unmerged: platform-new #6067 implements the Gateway key exchange in projects/server/src/harness-ingest/harness-ingest.controller.ts. Merged platform-new #5601 implements session ingest and merged #5743 implements the telemetry credential exchange in the same controller. These three routes authenticate with the device key.
 - `device-key-revocable-individually`(built): Revoking one device key does not affect any other device key, including others minted from the same enrollment token.
-  - status-reason: unmerged: built in platform-new #5601, which is still open, and tested there in projects/server/test/test-new/harness-ingest/harness-ingest.controller.spec.ts
+  - status-reason: implemented in merged platform-new #5601 and tested there in projects/server/test/test-new/harness-ingest/harness-ingest.controller.spec.ts
 - `one-key-per-device`(tested): A device holds exactly one device key; enrolling again replaces it.
-- `interactive-enrollment`(tested): The engineer enrolls by invoking the harness's `neo-tax:login` entry point, which runs the agent's `login` command; the agent collects the enrollment token and the email itself, through prompts when it has a terminal and through a local browser form when it does not.
+- `interactive-enrollment`(tested): The engineer enrolls by invoking the harness's `neo-tax:login` entry point, which runs the agent's `login` command, or by running that command in a terminal; the agent collects the enrollment token and the email itself, through prompts when it has a terminal and through a local browser form when it does not.
 - `token-never-in-conversation`(tested): The agent never asks the harness's model to obtain the enrollment token and never writes the token to its output; when it cannot collect the token itself, its output names the `login` command to run in a terminal instead.
 - `token-never-on-argv`(tested): The `login` command never takes the enrollment token as an argument, where the process list and shell history keep it; a script pipes it in with `--token-stdin`, which refuses a terminal.
 - `default-server`(built): Unless `--server` or the `NEO_TAX_SERVER` environment variable names another base URL, the `login` command enrolls at `https://api.neo.tax/harness`, posting to `/v1/enroll` under it, so this default decides where every enrollment token and confirmed email goes. Session events then go, with the device key, to the ingest base URL the enrollment response returns.
@@ -56,7 +57,8 @@ Governs how a device obtains its device key: the enrollment token an admin mints
 - `email-confirmed-by-engineer`(tested): An interactive enrollment sends `email_confirmed_by` as `engineer`.
 - `key-storage-location`(tested): The device key and device id are stored in the harness-provided plugin data directory, readable only by the owning user.
 - `key-never-in-events`(tested): The device key never appears in a session event, a queue segment, a dead-letter file, or a log line.
-- `rejected-key-stops-flushing`(tested): When ingest returns 401 or 403 to an event flush or to a telemetry credential exchange (`claude-code-telemetry-export#otel-headers-command`), both of which present the device key, the agent marks the device as needing re-enrollment, keeps queuing events, and does not attempt another flush until enrollment succeeds.
+- `rejected-key-stops-flushing`(tested): When ingest returns 401 or 403 to an event flush or to a telemetry credential exchange (`claude-code-telemetry-export#otel-headers-command`), or returns 401 to a Gateway key exchange (`managed-gateway-key#refusals-reported`), the agent marks the device as needing re-enrollment, keeps queuing events, and does not attempt another flush until enrollment succeeds. A 403 from the Gateway key exchange leaves the enrollment and queue state intact.
+  - status-reason: `TestRefusedDeviceKeyFlagsReenrollmentAndDeletesCache` and `TestGatewayOffLeavesTheDeviceEnrolled` in internal/gateway/key_test.go cover the Gateway key exchange in addition to the existing event flush and telemetry coverage
 - `backfill-after-interactive-login`(tested): A successful interactive enrollment starts a backfill of existing transcripts immediately.
 - `managed-enrollment-deferred`(built): Managed delivery of the enrollment token (a file placed by device management or an environment variable, enrolling silently at the first session start with `email_confirmed_by` as `auto` and a random delay before backfill) is not part of v0.1.
   - status-reason: intentionally absent; the agent has no code path that reads an enrollment token from a file or the environment

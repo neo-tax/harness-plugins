@@ -60,6 +60,10 @@ const (
 	FaultForbidden    = "forbidden"
 	FaultServerError  = "server_error"
 	FaultStall        = "stall"
+	// FaultConflict and FaultRateLimited are the Gateway key endpoint's 409
+	// and 429; other endpoints treat them as no fault.
+	FaultConflict    = "conflict"
+	FaultRateLimited = "rate_limited"
 )
 
 type device struct {
@@ -92,6 +96,9 @@ type Server struct {
 
 	telemetryCredentials map[string]*telemetryCredential
 	issuedCredentials    int
+
+	gatewayKeys       map[string]*device
+	issuedGatewayKeys int
 }
 
 // New returns a fake ingest server.
@@ -104,12 +111,14 @@ func New(opts Options) *Server {
 	}
 	s := &Server{
 		opts: opts, mux: http.NewServeMux(), byKey: map[string]*device{}, seen: map[string]int{}, owners: newOwners(),
-		telemetryCredentials: map[string]*telemetryCredential{},
+		telemetryCredentials: map[string]*telemetryCredential{}, gatewayKeys: map[string]*device{},
 	}
 	s.mux.HandleFunc("POST /v1/enroll", s.enroll)
 	s.mux.HandleFunc("POST /v1/events", s.ingest)
 	s.mux.HandleFunc("POST /v1/telemetry-credentials", s.issueTelemetryCredential)
 	s.mux.HandleFunc("GET /_fake/telemetry-credentials", s.listTelemetryCredentials)
+	s.mux.HandleFunc("POST /v1/gateway-key", s.issueGatewayKey)
+	s.mux.HandleFunc("GET "+fakeOpenRouterPath+"/v1/key", s.checkGatewayKey)
 	s.mux.HandleFunc("POST /otlp/v1/logs", s.otlp(signalLogs))
 	s.mux.HandleFunc("POST /otlp/v1/metrics", s.otlp(signalMetrics))
 	s.mux.HandleFunc("GET /_fake/otlp", s.listOTLP)
@@ -204,13 +213,18 @@ func (s *Server) enroll(w http.ResponseWriter, r *http.Request) {
 
 	base := s.opts.IngestBaseURL
 	if base == "" {
-		scheme := "http"
-		if r.TLS != nil {
-			scheme = "https"
-		}
-		base = scheme + "://" + r.Host
+		base = baseURLOf(r)
 	}
 	writeJSON(w, http.StatusOK, contract.EnrollmentResponse{DeviceID: d.ID, DeviceKey: d.key, IngestBaseURL: base})
+}
+
+// baseURLOf is the scheme and host a request reached the fake at.
+func baseURLOf(r *http.Request) string {
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
 }
 
 // takeFault consumes one use of the active fault, if any.
@@ -379,7 +393,7 @@ func (s *Server) setFault(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Mode {
-	case FaultSchema, FaultUnauthorized, FaultForbidden, FaultServerError, FaultStall, "":
+	case FaultSchema, FaultUnauthorized, FaultForbidden, FaultServerError, FaultStall, FaultConflict, FaultRateLimited, "":
 	default:
 		writeError(w, http.StatusBadRequest, "unknown fault mode "+req.Mode)
 		return

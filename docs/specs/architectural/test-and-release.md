@@ -4,8 +4,8 @@ kind: architectural
 owner:
   - Firas Abuzaid
 created: 2026-10-24
-updated: 2026-12-14
-version: 11
+updated: 2026-12-29
+version: 12
 affects:
   - internal/fakeingest/*.go
   - .github/workflows/ci.yml
@@ -45,8 +45,8 @@ Governs how the agent and plugins are tested, how a release is cut, and what art
   - status-reason: TestStatusesAreHonest, TestTagsResolve, and TestAffectsGlobsMatch in internal/specs/specs_test.go; they carry no tag for this line
 - `plugin-validate-in-ci`(built): CI runs Claude Code's plugin validation command against the marketplace manifest and every Claude Code plugin directory (one with a `.claude-plugin` manifest), and main's ruleset requires that job to pass. Codex has no validation command; `e2e/codex_plugin_test.go` checks the Codex plugin and marketplace instead (`codex-adapter#codex-plugin`).
   - status-reason: a CI job (plugin_validate in .github/workflows/ci.yml) and a repository ruleset; neither is a Go test
-- `windows-helper-path-in-ci`(tested): CI runs, on a Windows runner, the telemetry credential tests, the `otel-headers` command test, and an end-to-end test in which Git Bash runs the launcher against a fake release serving the real agent binary and `cmd.exe` then runs the `.cmd` shim it wrote, so `claude-code-telemetry-export#stable-helper-path` is exercised on Windows. The rest of the suite does not run on Windows.
-  - status-reason: the `test_windows` job in .github/workflows/ci.yml; TestWindowsLauncherShimServesOtelHeaders in e2e/launcher_windows_test.go
+- `windows-helper-path-in-ci`(tested): CI runs the telemetry credential and Gateway key packages and their agent command tests on Windows. An end-to-end test uses Git Bash to run the launcher against a fake release serving the real agent binary, then runs the generated `.cmd` shim through `cmd.exe` for both helpers.
+  - status-reason: the `test_windows` job in .github/workflows/ci.yml; TestWindowsLauncherShimServesCredentialHelpers in e2e/launcher_windows_test.go covers `claude-code-telemetry-export#stable-helper-path` and `managed-gateway-key#stable-helper-path-for-gateway-key`
 - `install-smoke-test`(tested): CI installs the plugin from the repository into a throwaway harness configuration directory, runs one non-interactive prompt with hooks pointed at the fake ingest server, and asserts one `session.opened`, at least one `session.turn`, and one `session.closed` arrived. The CI job does not block a merge and is skipped where the API key is absent.
 - `release-on-tag`(built): Pushing a semantic-version tag triggers the release workflow; nothing else publishes a release.
   - status-reason: the release workflow triggers only on v*.*.* tags; no release has run yet, and no test covers it

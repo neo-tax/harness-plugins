@@ -95,10 +95,10 @@ func TestSchemaFieldsCoverEveryKind(t *testing.T) {
 	}
 }
 
-// @spec: session-event-wire-contract#five-schema-documents
-func TestFiveSchemaDocuments(t *testing.T) {
+// @spec: session-event-wire-contract#six-schema-documents
+func TestSixSchemaDocuments(t *testing.T) {
 	names, _ := fs.Glob(contract.Schemas(), "*.schema.json")
-	want := []string{"enrollment.schema.json", "ingest-request.schema.json", "ingest-response.schema.json", "session-event.schema.json", "telemetry-credential.schema.json"}
+	want := []string{"enrollment.schema.json", "gateway-key.schema.json", "ingest-request.schema.json", "ingest-response.schema.json", "session-event.schema.json", "telemetry-credential.schema.json"}
 	if !reflect.DeepEqual(names, want) {
 		t.Fatalf("schema documents %v", names)
 	}
@@ -129,6 +129,35 @@ func TestTelemetryCredentialShapes(t *testing.T) {
 		}
 	}
 	if err := contract.ValidateTelemetryCredentialRequest(marshal(t, map[string]any{"contract_version": "1", "device_key": "k"})); err == nil {
+		t.Error("a device key in the body must be rejected; it travels as the bearer token")
+	}
+}
+
+// @spec: session-event-wire-contract#gateway-key-exchange
+func TestGatewayKeyShapes(t *testing.T) {
+	if err := contract.ValidateGatewayKeyRequest(marshal(t, contract.GatewayKeyRequest{ContractVersion: contract.Version})); err != nil {
+		t.Error(err)
+	}
+	resp := contract.GatewayKeyResponse{GatewayKey: "sk-or-v1-1", BaseURL: "https://openrouter.ai/api"}
+	if err := contract.ValidateGatewayKeyResponse(marshal(t, resp)); err != nil {
+		t.Error(err)
+	}
+	// The server may add fields without breaking older agents.
+	extra := map[string]any{"gateway_key": "sk-or-v1-1", "base_url": "https://openrouter.ai/api", "expires_at": nil}
+	if err := contract.ValidateGatewayKeyResponse(marshal(t, extra)); err != nil {
+		t.Errorf("extra response field: %v", err)
+	}
+	for name, bad := range map[string]any{
+		"empty key":          map[string]any{"gateway_key": "", "base_url": "https://openrouter.ai/api"},
+		"missing key":        map[string]any{"base_url": "https://openrouter.ai/api"},
+		"missing base URL":   map[string]any{"gateway_key": "sk-or-v1-1"},
+		"base URL not a URI": map[string]any{"gateway_key": "sk-or-v1-1", "base_url": "openrouter"},
+	} {
+		if err := contract.ValidateGatewayKeyResponse(marshal(t, bad)); err == nil {
+			t.Errorf("%s: expected rejection", name)
+		}
+	}
+	if err := contract.ValidateGatewayKeyRequest(marshal(t, map[string]any{"contract_version": "1", "device_key": "k"})); err == nil {
 		t.Error("a device key in the body must be rejected; it travels as the bearer token")
 	}
 }

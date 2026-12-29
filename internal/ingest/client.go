@@ -81,6 +81,29 @@ func (c *Client) TelemetryCredential(ctx context.Context) (contract.TelemetryCre
 	return out, nil
 }
 
+// GatewayKey trades the device key for a Gateway key and the base URL to call
+// models through with it.
+//
+// @spec: session-event-wire-contract#gateway-key-exchange
+func (c *Client) GatewayKey(ctx context.Context) (contract.GatewayKeyResponse, error) {
+	var out contract.GatewayKeyResponse
+	body, err := json.Marshal(contract.GatewayKeyRequest{ContractVersion: contract.Version})
+	if err != nil {
+		return out, err
+	}
+	var raw json.RawMessage
+	if err := do(ctx, c.HTTP, endpoint(c.BaseURL, "/v1/gateway-key"), c.DeviceKey, body, &raw); err != nil {
+		return out, err
+	}
+	if err := contract.ValidateGatewayKeyResponse(raw); err != nil {
+		return out, fmt.Errorf("gateway key: malformed response: %s", contract.ErrorClass(err))
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return out, fmt.Errorf("gateway key: malformed response: %w", err)
+	}
+	return out, nil
+}
+
 // Enroll exchanges an enrollment token for a device key.
 func Enroll(ctx context.Context, hc *http.Client, baseURL string, req contract.EnrollmentRequest) (contract.EnrollmentResponse, error) {
 	var out contract.EnrollmentResponse
