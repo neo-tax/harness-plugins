@@ -21,7 +21,7 @@ func Statement() string {
 
 # What the neo-tax plugin sends
 
-The neo-tax plugin reports metadata about AI coding sessions so Neo.Tax can attribute AI token spend to the pull requests and tickets it already tracks. This page lists every field it can send. The list is generated from the allowlist inside the agent; any field not listed here is removed on the engineer's machine before it is written to disk or sent. When an organization also turns on Claude Code's own telemetry, Claude Code sends it to Neo.Tax separately; the last section lists what Neo.Tax keeps of it.
+The neo-tax plugin reports metadata about AI coding sessions so Neo.Tax can attribute AI token spend to the pull requests and tickets it already tracks. This page lists every field it can send. The list is generated from the allowlist inside the agent; any field not listed here is removed on the engineer's machine before it is written to disk or sent. When an organization also turns on Claude Code's own telemetry, Claude Code sends it to Neo.Tax separately. See [Claude Code's own telemetry](#claude-codes-own-telemetry) for what Neo.Tax keeps.
 
 ## Identity
 
@@ -29,11 +29,11 @@ From the plugin, Neo.Tax receives one value meant to identify the engineer: the 
 
 Three other values are not meant to identify anyone but can. ` + "`branch`" + ` is free text the engineer or their tools choose, so it can contain a name, a username, or anything else typed into it. ` + "`repo.owner`" + ` is the account that owns the repository, which is a personal username when the repository lives under a personal account rather than an organization. The device hostname, sent once at enrollment as a readable name for the device, often contains the engineer's name.
 
-Claude Code's own telemetry, when an organization turns it on, also carries the email of the engineer's Claude account, which is meant to identify the engineer, and ` + "`vcs.owner.name`" + `, which is a personal username in the same case as ` + "`repo.owner`" + `; see the last section.
+Claude Code's own telemetry, when an organization turns it on, also carries the email of the engineer's Claude account, which is meant to identify the engineer, and ` + "`vcs.owner.name`" + `, which is a personal username in the same case as ` + "`repo.owner`" + `; see [Claude Code's own telemetry](#claude-codes-own-telemetry).
 
-## Never sent
+## Excluded from plugin reporting
 
-Prompt text, completion text, tool inputs, tool outputs, file paths, the working-directory path, and session titles never leave the machine.
+The plugin excludes prompt text, completion text, tool inputs, tool outputs, file paths, the working-directory path, and session titles from session events. Claude Code's model requests follow their own network path.
 
 ## Fields by event kind
 `)
@@ -44,6 +44,14 @@ Prompt text, completion text, tool inputs, tool outputs, file paths, the working
 	}
 	b.WriteString(enrollmentSection())
 	b.WriteString(telemetrySection())
+	// @spec: managed-gateway-key#privacy-statement-covers-gateway
+	b.WriteString(`
+## Managed gateway
+
+When an organization enables the Managed gateway, Claude Code sends its model requests through an OpenRouter organization that Neo.Tax manages. Model requests can include prompts, source code, and tool results. OpenRouter forwards those requests to the model provider and returns the responses to Claude Code. This traffic is separate from the plugin's session events and Claude Code's telemetry export.
+
+Neo.Tax can see request metadata such as model, token counts, and cost in OpenRouter. OpenRouter organization administrators can also see stored prompts and responses if input and output logging is enabled. OpenRouter and the selected model provider apply their own data handling settings and policies. [OpenRouter data collection](https://openrouter.ai/docs/guides/privacy/data-collection), [input and output logging](https://openrouter.ai/docs/guides/features/input-output-logging), and [provider logging](https://openrouter.ai/docs/guides/privacy/provider-logging).
+`)
 	return b.String()
 }
 

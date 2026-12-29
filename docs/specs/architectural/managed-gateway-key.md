@@ -5,9 +5,12 @@ owner:
   - Firas Abuzaid
 created: 2026-12-12
 updated: 2026-12-29
-version: 4
+version: 5
 affects:
   - internal/gateway/*.go
+  - internal/allowlist/statement.go
+  - PRIVACY.md
+  - README.md
   - cmd/neo-tax-agent/main.go
   - cmd/neo-tax-agent/main_test.go
   - internal/fakeingest/gateway.go
@@ -51,6 +54,9 @@ Governs the agent's side of a Managed gateway: the `gateway-key` command Claude 
 - `managed-settings-gateway`(tested): `deploy/claude-code/managed-settings.gateway.json` is the managed settings for an organization whose Managed gateway is on: everything `managed-settings.json` sets, plus `apiKeyHelper` set to the agent's `gateway-key` command on the stable path, `ANTHROPIC_BASE_URL` set to OpenRouter's Anthropic-compatible base URL, `https://openrouter.ai/api`, and `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` set empty, since Claude Code prefers either over `apiKeyHelper` and would send an engineer's own Anthropic credential to OpenRouter.
   - status-reason: deploy/claude-code/managed-settings.gateway.json, checked by TestGatewaySettingsAddTheGatewayToTheTelemetrySettings; deploy/claude-code/README.md says to deliver it through device management and gives the Windows value and the rollout order for the installation keys, stable helper, and enrollment
 - `mdm-honors-gateway-settings`(approved): Claude Code honors `apiKeyHelper` and `ANTHROPIC_BASE_URL` together when both come from MDM-managed settings, since it ignores server-managed settings once the base URL points at a custom gateway.
+
+- `privacy-statement-covers-gateway`(built): The published privacy statement describes how Claude Code sends model requests through the Managed gateway, independent of plugin reporting and telemetry export. It describes the account administrator's access to OpenRouter usage metadata and any content stored when input and output logging is enabled.
+  - status-reason: the Managed gateway section in internal/allowlist/statement.go generates the release text in PRIVACY.md, and README.md links to it; the statement's regeneration test checks the published text matches its source
 
 ### Local testing
 

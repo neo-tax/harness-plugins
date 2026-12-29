@@ -10,7 +10,7 @@ This page is written for engineers and IT or security admins evaluating the plug
 
 ## What it collects
 
-| Sent to Neo.Tax | Never leaves the machine |
+| Sent by the plugin to Neo.Tax | Excluded from plugin reporting |
 | --- | --- |
 | Token counts per model response, split by cache tier | Prompt text |
 | Model name and pricing tier (e.g. fast mode) | Response text |
@@ -44,7 +44,7 @@ Session reporting runs in the background and retries when Neo.Tax is unavailable
 | `github.com` (this repository's releases) | Once per plugin version, to download the agent binary. The download is checked against the release's SHA-256 checksums. |
 | `api.neo.tax/harness` | At enrollment and when sending session metadata. Also when fetching a telemetry credential or a Gateway key, if configured. |
 | `api.neo.tax/otlp` | Only if your organization turns on Claude Code's own telemetry (see below). |
-| `openrouter.ai` | With a Managed gateway, the agent checks the cached Gateway key and Claude Code sends its model requests to OpenRouter. |
+| `openrouter.ai` | With a Managed gateway, the agent checks the cached Gateway key and Claude Code sends its model requests through the OpenRouter organization Neo.Tax manages. See [Managed gateway privacy](PRIVACY.md#managed-gateway). |
 
 ### Files on disk
 
