@@ -5,7 +5,7 @@ owner:
   - Firas Abuzaid
 created: 2026-12-12
 updated: 2026-12-29
-version: 2
+version: 3
 affects:
   - internal/gateway/*.go
   - cmd/neo-tax-agent/main.go
@@ -33,7 +33,7 @@ Governs the agent's side of a Managed gateway: the `gateway-key` command Claude 
 - `cached-key-checked-with-openrouter`(tested): The command checks a cached key by asking OpenRouter about it at `{base_url}/v1/key`, the base URL Neo.Tax issued it with. A 401 there means OpenRouter rejects the key; any other answer, or none, keeps the cached key, so an OpenRouter outage never makes a device churn keys.
   - status-reason: `rejectedByOpenRouter` in internal/gateway/key.go; TestCachedKeyOpenRouterRejectsIsReplaced and TestUnreachableOpenRouterKeepsCachedKey. That OpenRouter answers 401 at `/api/v1/key` for a deleted key is taken from its API reference and not yet checked against OpenRouter
 - `key-cached-privately`(tested): The command caches the key and its base URL in the plugin data directory, readable by the engineer alone, and a new enrollment deletes the cache, since the key belongs to the device that fetched it. Claude Code enrollment shares the Gateway key lock so an in-flight request for the previous device cannot overwrite the new device's state.
-  - status-reason: internal/gateway/key.go writes `gateway-key.json` mode 0600 by rename, and `enroll.Login` deletes it; TestNoCachedKeyFetchesAndCachesOne and TestLoginDeletesCache
+  - status-reason: internal/gateway/key.go writes `gateway-key.json` mode 0600 by rename, and `enroll.Login` deletes it; TestNoCachedKeyFetchesAndCachesOne, TestLoginDeletesCache, and TestClaudeCodeEnrollmentWaitsForGatewayKeyLock
 - `refusals-reported`(tested): On any failure the command prints nothing on standard output and exits non-zero, with a reason on standard error and in the agent's log that carries no key. A device that is not enrolled or needs re-enrollment makes no request. A 401 from Neo.Tax marks the device as needing re-enrollment, as on `/v1/events`, and deletes the cache; a 403 means the organization's gateway is not on and changes nothing on the device; a 429 means the device has fetched too many keys this hour.
   - status-reason: `Key` in internal/gateway/key.go and `gatewayKeyFailure` in cmd/neo-tax-agent/main.go; TestNotEnrolledMakesNoRequest, TestNeedsEnrollmentMakesNoRequest, TestGatewayKeyRechecksEnrollmentAfterWaitingForLock, TestRefusedDeviceKeyFlagsReenrollmentAndDeletesCache, TestGatewayOffLeavesTheDeviceEnrolled, TestRateLimitedAndServerErrorsFail, and TestGatewayKeyCommand, which also checks the key never reaches agent.log
 - `terminal-enrollment`(tested): When a device is missing an enrollment or must enroll again, the command shows how to run the agent's `login` command in a terminal. Terminal enrollment works without a model call.
@@ -42,8 +42,8 @@ Governs the agent's side of a Managed gateway: the `gateway-key` command Claude 
   - status-reason: a file lock, `gateway-key.lock` in the plugin data directory, in internal/gateway/key.go; TestConcurrentRunsShareOneFetch
 - `superseded-key-replaced`(tested): When Neo.Tax answers 409, which `one-fetch-at-a-time` makes rare, because an overlapping request on the same device was issued a newer key, the command waits briefly for that request to cache its key and prints it.
   - status-reason: `awaitNewerKey` in internal/gateway/key.go looks for a different cached key ten times, 300ms apart; TestSupersededRequestUsesTheNewerCachedKey and TestSupersededRequestWithNoNewerKeyFails
-- `stable-helper-path-for-gateway-key`(tested): The command runs through the same stable path as `otel-headers` (`claude-code-telemetry-export#stable-helper-path`), so `apiKeyHelper` survives plugin updates.
-  - status-reason: the command finds its data directory as otel-headers does; TestOtelHeadersThroughStableLink in e2e/launcher_test.go also runs gateway-key through the link with an empty environment, and TestGatewaySettingsAddTheGatewayToTheTelemetrySettings checks the helper path
+- `stable-helper-path-for-gateway-key`(tested): The command runs through the same stable path as `otel-headers` (`claude-code-telemetry-export#stable-helper-path`), so `apiKeyHelper` survives plugin updates. It takes the data directory from `--data-dir`, then `NEO_TAX_DATA_DIR`, then the installed binary's location, then `CLAUDE_PLUGIN_DATA`. The installed location takes precedence over an inherited directory from another plugin.
+  - status-reason: TestOtelHeadersThroughStableLink in e2e/launcher_test.go runs gateway-key through the link with another plugin's `CLAUDE_PLUGIN_DATA`, and TestGatewaySettingsAddTheGatewayToTheTelemetrySettings checks the helper path
 
 ### Managed settings
 

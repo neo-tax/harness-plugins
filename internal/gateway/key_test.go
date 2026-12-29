@@ -394,6 +394,43 @@ func TestGatewayKeyRechecksEnrollmentAfterWaitingForLock(t *testing.T) {
 	}
 }
 
+// @spec: managed-gateway-key#key-cached-privately
+func TestClaudeCodeEnrollmentWaitsForGatewayKeyLock(t *testing.T) {
+	f := newFixture(t)
+	f.enroll()
+	original, err := enroll.Load(f.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := flock.New(filepath.Join(f.dir, enroll.GatewayKeyLockFile))
+	if err := other.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	defer other.Unlock()
+
+	options := enroll.Options{
+		DataDir: f.dir, Server: f.srv.URL, Token: "et", Email: "new@example.com",
+		Harness: "claude-code", AgentVersion: "test",
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if err := enroll.Login(ctx, options); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "wait for the Gateway key lock") {
+		t.Fatalf("enrollment did not wait for the Gateway key lock: %v", err)
+	}
+	if current, err := enroll.Load(f.dir); err != nil || current.DeviceID != original.DeviceID {
+		t.Fatalf("the stored device changed while the Gateway key lock was held: %v", err)
+	}
+	if err := other.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+	if err := enroll.Login(context.Background(), options); err != nil {
+		t.Fatal(err)
+	}
+	if current, err := enroll.Load(f.dir); err != nil || current.DeviceID == original.DeviceID || current.Email != "new@example.com" {
+		t.Fatalf("the new enrollment was not stored after releasing the lock: %v", err)
+	}
+}
+
 // flock calls Done once its first lock attempt finds the lock held.
 type lockWaitContext struct {
 	context.Context

@@ -254,16 +254,21 @@ func TestOtelHeadersThroughStableLink(t *testing.T) {
 		t.Fatalf("stdout %q", out)
 	}
 
-	// apiKeyHelper runs gateway-key through the same stable link.
+	// apiKeyHelper runs gateway-key through the same stable link, even
+	// when Claude Code inherits another plugin's data directory.
 	// @spec: managed-gateway-key#stable-helper-path-for-gateway-key
 	keyHelper := exec.Command(filepath.Join(bin, "neo-tax-agent"), "gateway-key")
-	keyHelper.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}
+	otherPlugin := t.TempDir()
+	keyHelper.Env = append(helper.Env, "CLAUDE_PLUGIN_DATA="+otherPlugin)
 	key, err := keyHelper.Output()
 	if err != nil {
 		t.Fatalf("gateway-key: %v", err)
 	}
 	if !strings.HasPrefix(string(key), "sk-or-v1-fake-") {
 		t.Fatalf("stdout %q", key)
+	}
+	if entries, err := os.ReadDir(otherPlugin); err != nil || len(entries) != 0 {
+		t.Fatalf("unexpected writes to the other plugin's data directory: %v %v", entries, err)
 	}
 }
 

@@ -141,6 +141,8 @@ Leave the **Office Agents** form empty for now. Neo.Tax doesn't accept its telem
 
 ## Removing it
 
+For the Managed gateway, remove `apiKeyHelper`, `ANTHROPIC_BASE_URL`, and the empty `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` settings together before uninstalling the plugin or deleting its data directory.
+
 Delete the `enabledPlugins` entry to uninstall the plugin, and `otelHeadersHelper` and the `env` block to stop telemetry. Engineers can then delete `~/.claude/plugins/data/neo-tax-neo-tax-plugins/` to remove the device key and any unsent events.
 
 Questions: [support@neo.tax](mailto:support@neo.tax).

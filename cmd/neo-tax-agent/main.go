@@ -191,13 +191,20 @@ func otelHeadersFailure(err error) string {
 func gatewayKey(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("gateway-key", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	dir := fs.String("data-dir", "", "plugin data directory (default $CLAUDE_PLUGIN_DATA, else the one this binary is installed in)")
+	dir := fs.String("data-dir", "", "plugin data directory (default $NEO_TAX_DATA_DIR, then this binary's install directory, then $CLAUDE_PLUGIN_DATA)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	d := dataDir(*dir)
+	d := *dir
 	if d == "" {
+		d = os.Getenv("NEO_TAX_DATA_DIR")
+	}
+	if d == "" {
+		// apiKeyHelper may inherit another plugin's environment.
 		d = executableDataDir()
+	}
+	if d == "" {
+		d = os.Getenv("CLAUDE_PLUGIN_DATA")
 	}
 	if d == "" {
 		fmt.Fprintln(stderr, "neo-tax-agent: no agent data directory; pass --data-dir")
