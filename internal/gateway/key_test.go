@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -356,11 +357,60 @@ func TestConcurrentRunsShareOneFetch(t *testing.T) {
 	}
 }
 
+// @spec: managed-gateway-key#refusals-reported
+func TestGatewayKeyRechecksEnrollmentAfterWaitingForLock(t *testing.T) {
+	f := newFixture(t)
+	f.enroll()
+	other := flock.New(filepath.Join(f.dir, enroll.GatewayKeyLockFile))
+	if err := other.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	defer other.Unlock()
+
+	deadline, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	ctx := &lockWaitContext{Context: deadline, waiting: make(chan struct{})}
+	result := make(chan error, 1)
+	go func() {
+		_, err := gateway.Key(ctx, gateway.Options{DataDir: f.dir})
+		result <- err
+	}()
+	select {
+	case <-ctx.waiting:
+	case <-deadline.Done():
+		t.Fatal("Gateway key request did not wait for the lock")
+	}
+	if err := queue.New(f.dir).MarkNeedsEnrollment(); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; !errors.Is(err, gateway.ErrNeedsEnrollment) {
+		t.Fatalf("got %v, want enrollment required", err)
+	}
+	if n := f.fake.IssuedGatewayKeys(); n != 0 {
+		t.Fatalf("%d keys issued", n)
+	}
+}
+
+// flock calls Done once its first lock attempt finds the lock held.
+type lockWaitContext struct {
+	context.Context
+	waiting chan struct{}
+	once    sync.Once
+}
+
+func (c *lockWaitContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.waiting) })
+	return c.Context.Done()
+}
+
 // @spec: managed-gateway-key#one-fetch-at-a-time
 func TestLockHeldByAnotherRunTimesOut(t *testing.T) {
 	f := newFixture(t)
 	f.enroll()
-	other := flock.New(filepath.Join(f.dir, "gateway-key.lock"))
+	other := flock.New(filepath.Join(f.dir, enroll.GatewayKeyLockFile))
 	if err := other.Lock(); err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +430,7 @@ func TestLockThatCannotBeOpenedIsReportedAsSuch(t *testing.T) {
 	}
 	f := newFixture(t)
 	f.enroll()
-	if err := os.WriteFile(filepath.Join(f.dir, "gateway-key.lock"), nil, 0o000); err != nil {
+	if err := os.Chmod(filepath.Join(f.dir, enroll.GatewayKeyLockFile), 0o000); err != nil {
 		t.Fatal(err)
 	}
 	_, err := f.key()

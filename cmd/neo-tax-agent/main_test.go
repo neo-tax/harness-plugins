@@ -175,20 +175,28 @@ func TestOtelHeadersCommand(t *testing.T) {
 
 // @spec: managed-gateway-key#gateway-key-command
 // @spec: managed-gateway-key#refusals-reported
+// @spec: managed-gateway-key#terminal-enrollment
 func TestGatewayKeyCommand(t *testing.T) {
 	previousStartBackfill := startBackfill
 	t.Cleanup(func() { startBackfill = previousStartBackfill })
 	startBackfill = func(string, string, bool) error { return nil }
-	srv := httptest.NewServer(fakeingest.New(fakeingest.Options{}))
+	fake := fakeingest.New(fakeingest.Options{})
+	srv := httptest.NewServer(fake)
 	defer srv.Close()
 	dir := t.TempDir()
 	var out, errOut bytes.Buffer
-	if code := run([]string{"gateway-key", "--data-dir", dir}, nil, &out, &errOut); code != 1 || out.Len() != 0 {
-		t.Fatalf("not enrolled: exit %d, stdout %q", code, out.String())
+	checkEnrollmentFailure := func(reason string) {
+		t.Helper()
+		out.Reset()
+		errOut.Reset()
+		if code := run([]string{"gateway-key", "--data-dir", dir}, nil, &out, &errOut); code != 1 || out.Len() != 0 {
+			t.Fatalf("exit %d, stdout %q", code, out.String())
+		}
+		if !strings.Contains(errOut.String(), reason) || !strings.Contains(errOut.String(), "login --harness claude-code --data-dir ") {
+			t.Fatalf("stderr %q", errOut.String())
+		}
 	}
-	if !strings.Contains(errOut.String(), "not enrolled") {
-		t.Fatalf("stderr %q", errOut.String())
-	}
+	checkEnrollmentFailure("not enrolled")
 	if code := run([]string{"login", "--data-dir", dir, "--server", srv.URL, "--token-stdin", "--email", "e@example.com"}, strings.NewReader("t\n"), &out, &errOut); code != 0 {
 		t.Fatalf("login: exit %d: %s", code, errOut.String())
 	}
@@ -204,9 +212,26 @@ func TestGatewayKeyCommand(t *testing.T) {
 	if errOut.Len() != 0 {
 		t.Fatalf("stderr on success: %q", errOut.String())
 	}
-	log, _ := os.ReadFile(filepath.Join(dir, "agent.log"))
+	fake.DeleteGatewayKey(key)
+	resp, err := http.Post(srv.URL+"/_fake/faults", "application/json", strings.NewReader(`{"mode":"unauthorized"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("setting fake ingest fault: HTTP %d", resp.StatusCode)
+	}
+	checkEnrollmentFailure("refused this device's key")
+	checkEnrollmentFailure("must enroll again")
+	log, err := os.ReadFile(filepath.Join(dir, "agent.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if strings.Contains(string(log), key) {
 		t.Fatal("the Gateway key reached agent.log")
+	}
+	if strings.Contains(string(log), dir) || strings.Contains(string(log), "login --harness") {
+		t.Fatal("the terminal command reached agent.log")
 	}
 }
 

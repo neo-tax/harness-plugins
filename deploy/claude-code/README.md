@@ -41,13 +41,35 @@ Managed settings are strict JSON, so they can't carry comments. If your organiza
 
 ### With a Managed gateway
 
-If Neo.Tax runs a Managed gateway for your organization, deploy [`managed-settings.gateway.json`](managed-settings.gateway.json) instead: it is everything above plus `apiKeyHelper` and `ANTHROPIC_BASE_URL`, which send Claude Code's model calls through the gateway, and `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` set empty.
+If Neo.Tax runs a Managed gateway for your organization, use device management to deploy the plugin keys (`extraKnownMarketplaces` and `enabledPlugins`) shown above. Keep those keys in the same managed settings when you add [`managed-settings.gateway.json`](managed-settings.gateway.json), which contains the telemetry settings plus the Gateway settings. Set `cleanupPeriodDays` separately if your organization uses it.
 
-- **`apiKeyHelper`** runs the plugin's agent, which hands Claude Code this machine's Gateway key. Each machine fetches its own key from Neo.Tax with its device key and keeps it on the machine, so there's no key to paste or rotate. A machine gets no key until the engineer has run `/neo-tax:login`, and loses it if you revoke its device in Neo.Tax.
+1. Install the plugin from a release that includes the `neo-tax-agent gateway-key` command. Version 0.3.0 and earlier lack this command. Start a Claude Code session so the launcher creates the stable helper path.
+2. Have each engineer enroll their Claude Code device. They can use `/neo-tax:login` while their existing model access still works, or enroll from a terminal using the commands below.
+3. Add the Gateway settings through device management after the helper exists and the device is enrolled.
+
+- **`apiKeyHelper`** runs the plugin's agent, which hands Claude Code this device's Gateway key. Each device fetches its own key from Neo.Tax with its device key and keeps it locally.
 - **`ANTHROPIC_BASE_URL`** points Claude Code at OpenRouter's Anthropic-compatible endpoint, `https://openrouter.ai/api`.
 - **`ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are set empty.** Claude Code prefers either over `apiKeyHelper`, so an engineer's own Anthropic key would otherwise be sent to OpenRouter instead of the Gateway key.
 - **Deliver it through device management (Option 2), not the admin console.** Claude Code skips server-managed settings once `ANTHROPIC_BASE_URL` points at a gateway or an `apiKeyHelper` is set.
 - **On Windows**, use `"apiKeyHelper": "\"%USERPROFILE%\\.claude\\plugins\\data\\neo-tax-neo-tax-plugins\\bin\\neo-tax-agent.cmd\" gateway-key"`, for the same reason as `otelHeadersHelper` above.
+
+If Claude Code already uses the Managed gateway and the device needs enrollment or re-enrollment, run the agent from a terminal. These commands use the default Claude Code data directory and prompt for the enrollment token and email.
+
+**macOS, Linux, and WSL**
+
+```sh
+data_dir="$HOME/.claude/plugins/data/neo-tax-neo-tax-plugins"
+"$data_dir/bin/neo-tax-agent" login --harness claude-code --data-dir "$data_dir"
+```
+
+**Windows (PowerShell)**
+
+```powershell
+$dataDir = Join-Path $env:USERPROFILE '.claude\plugins\data\neo-tax-neo-tax-plugins'
+& "$dataDir\bin\neo-tax-agent.cmd" login --harness claude-code --data-dir "$dataDir"
+```
+
+For a custom `CLAUDE_CONFIG_DIR`, use the corresponding plugin data directory. Restart Claude Code after enrollment so it runs the helper again.
 
 ## Where to put it
 
@@ -109,7 +131,7 @@ Leave the **Office Agents** form empty for now. Neo.Tax doesn't accept its telem
 
 **Telemetry starts at the next launch.** Most managed settings reach running sessions within the hour, but exporter changes apply only when Claude Code next starts.
 
-**Enrollment is still manual.** The plugin installs everywhere, but each engineer runs `/neo-tax:login` once per machine with the enrollment token you circulate, and again in Codex if they use it too: each harness enrolls its own device. Nothing is sent from a machine that hasn't enrolled: neither the plugin's session metadata nor Claude Code's telemetry.
+**Enrollment is still manual.** The plugin installs everywhere, but each engineer runs `/neo-tax:login` once per machine with the enrollment token you circulate. Engineers on the Managed gateway can use the terminal enrollment above. Each harness enrolls its own device. Nothing is sent from a machine that hasn't enrolled: neither the plugin's session metadata nor Claude Code's telemetry.
 
 ## Things to check before deploying
 

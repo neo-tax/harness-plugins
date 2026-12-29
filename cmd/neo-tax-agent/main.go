@@ -212,6 +212,12 @@ func gatewayKey(args []string, stdout, stderr io.Writer) int {
 		reason := gatewayKeyFailure(err)
 		agent.Logf(d, "gateway-key failed: %s", reason)
 		fmt.Fprintln(stderr, "neo-tax-agent:", reason)
+		// @spec: managed-gateway-key#terminal-enrollment
+		switch {
+		case errors.Is(err, enroll.ErrNotEnrolled), errors.Is(err, gateway.ErrNeedsEnrollment),
+			errors.Is(err, gateway.ErrKeyRejected):
+			fmt.Fprintln(stderr, "Run in a terminal:", terminalCommand(claudecode.Harness, d, os.Getenv("NEO_TAX_SERVER")))
+		}
 		return 1
 	}
 	io.WriteString(stdout, key)
@@ -222,8 +228,10 @@ func gatewayKey(args []string, stdout, stderr io.Writer) int {
 // path or key, for the log and Claude Code's warning.
 func gatewayKeyFailure(err error) string {
 	switch {
-	case errors.Is(err, enroll.ErrNotEnrolled), errors.Is(err, gateway.ErrNeedsEnrollment),
-		errors.Is(err, gateway.ErrKeyRejected), errors.Is(err, gateway.ErrGatewayOff),
+	case errors.Is(err, enroll.ErrNotEnrolled):
+		return "this device is not enrolled"
+	case errors.Is(err, gateway.ErrNeedsEnrollment), errors.Is(err, gateway.ErrKeyRejected),
+		errors.Is(err, gateway.ErrGatewayOff),
 		errors.Is(err, gateway.ErrRateLimited), errors.Is(err, gateway.ErrUnavailable):
 		return err.Error()
 	default:

@@ -20,6 +20,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gofrs/flock"
+
 	"github.com/neo-tax/harness-plugins/contract"
 	"github.com/neo-tax/harness-plugins/internal/ingest"
 	"github.com/neo-tax/harness-plugins/internal/queue"
@@ -36,6 +38,10 @@ const TelemetryCredentialFile = "telemetry-credential.json"
 // GatewayKeyFile caches the device's Gateway key and the base URL it was
 // issued with.
 const GatewayKeyFile = "gateway-key.json"
+
+// GatewayKeyLockFile serializes Gateway key requests and Claude Code
+// enrollment so a request cannot change the state of a newly enrolled device.
+const GatewayKeyLockFile = "gateway-key.lock"
 
 // DefaultServer is the base URL of Neo.Tax's enrollment endpoint, under which the agent posts
 // /v1/enroll. The response names the ingest base URL, so only enrollment depends on it.
@@ -216,6 +222,22 @@ func exchange(ctx context.Context, o Options, token, email string) error {
 	}
 	if _, err := mail.ParseAddress(email); err != nil || strings.ContainsAny(email, " <>") {
 		return fmt.Errorf("%q is not an email address", email)
+	}
+
+	// @spec: managed-gateway-key#key-cached-privately
+	if o.Harness == "claude-code" {
+		if err := os.MkdirAll(o.DataDir, 0o700); err != nil {
+			return err
+		}
+		lock := flock.New(filepath.Join(o.DataDir, GatewayKeyLockFile))
+		locked, err := lock.TryLockContext(ctx, 50*time.Millisecond)
+		if err != nil {
+			return fmt.Errorf("could not wait for the Gateway key lock: %w", err)
+		}
+		if !locked {
+			return errors.New("could not take the Gateway key lock")
+		}
+		defer lock.Unlock()
 	}
 
 	server := o.Server

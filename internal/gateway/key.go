@@ -26,9 +26,9 @@ import (
 var (
 	// ErrNeedsEnrollment means a refused device key has stopped this device
 	// until it enrolls again, so no key is requested.
-	ErrNeedsEnrollment = errors.New("this device must enroll again; run neo-tax:login")
+	ErrNeedsEnrollment = errors.New("this device must enroll again")
 	// ErrKeyRejected means Neo.Tax refused the device key just now.
-	ErrKeyRejected = errors.New("Neo.Tax refused this device's key; run neo-tax:login")
+	ErrKeyRejected = errors.New("Neo.Tax refused this device's key")
 	// ErrGatewayOff means the organization's Managed gateway is not on.
 	ErrGatewayOff = errors.New("the Managed gateway is not on for this organization")
 	// ErrRateLimited means the device has been issued too many keys lately.
@@ -36,9 +36,6 @@ var (
 	// ErrUnavailable means Neo.Tax could not issue a key.
 	ErrUnavailable = errors.New("Neo.Tax could not issue a Gateway key")
 )
-
-// lockFile serializes gateway-key runs on one device.
-const lockFile = "gateway-key.lock"
 
 // supersededPolls is how many times, a supersededPoll apart, a request
 // answered 409 looks for the key the overlapping request caches.
@@ -73,6 +70,21 @@ func Key(ctx context.Context, o Options) (string, error) {
 	if o.Wait == nil {
 		o.Wait = sleep
 	}
+	// One run at a time from here, so a run that starts while another is
+	// fetching reads the key that one caches instead of fetching its own,
+	// which would make Neo.Tax delete the first.
+	// @spec: managed-gateway-key#one-fetch-at-a-time
+	lock := flock.New(filepath.Join(o.DataDir, enroll.GatewayKeyLockFile))
+	locked, err := lock.TryLockContext(ctx, 50*time.Millisecond)
+	switch {
+	case (err == nil && !locked) || errors.Is(err, context.DeadlineExceeded):
+		return "", fmt.Errorf("%w: another gateway-key run held its lock too long", ErrUnavailable)
+	case errors.Is(err, os.ErrNotExist):
+		return "", enroll.ErrNotEnrolled
+	case err != nil:
+		return "", fmt.Errorf("%w: could not take the gateway-key lock", ErrUnavailable)
+	}
+	defer lock.Unlock()
 	client, err := enroll.Client(o.DataDir, o.HTTP)
 	if err != nil {
 		return "", err
@@ -81,19 +93,6 @@ func Key(ctx context.Context, o Options) (string, error) {
 	if q.NeedsEnrollment() {
 		return "", ErrNeedsEnrollment
 	}
-	// One run at a time from here, so a run that starts while another is
-	// fetching reads the key that one caches instead of fetching its own,
-	// which would make Neo.Tax delete the first.
-	// @spec: managed-gateway-key#one-fetch-at-a-time
-	lock := flock.New(filepath.Join(o.DataDir, lockFile))
-	locked, err := lock.TryLockContext(ctx, 50*time.Millisecond)
-	switch {
-	case (err == nil && !locked) || errors.Is(err, context.DeadlineExceeded):
-		return "", fmt.Errorf("%w: another gateway-key run held its lock too long", ErrUnavailable)
-	case err != nil:
-		return "", fmt.Errorf("%w: could not take the gateway-key lock", ErrUnavailable)
-	}
-	defer lock.Unlock()
 	stale, ok := load(o.DataDir)
 	if ok && !rejectedByOpenRouter(ctx, o.HTTP, stale) {
 		return stale.GatewayKey, nil
@@ -112,6 +111,7 @@ func Key(ctx context.Context, o Options) (string, error) {
 	}
 	switch se.Code {
 	case http.StatusUnauthorized:
+		// @spec: device-enrollment#rejected-key-stops-flushing
 		os.Remove(path(o.DataDir))
 		if err := q.MarkNeedsEnrollment(); err != nil {
 			return "", err
@@ -213,9 +213,8 @@ func load(dataDir string) (cached, bool) {
 
 func path(dataDir string) string { return filepath.Join(dataDir, enroll.GatewayKeyFile) }
 
-// save writes the cache readable only by the owning user. Each call writes
-// its own temporary file, since several harness processes may fetch at once;
-// the last rename wins.
+// save writes the cache readable only by the owning user. It writes a temporary
+// file and replaces the cache by rename.
 //
 // @spec: managed-gateway-key#key-cached-privately
 func save(dataDir string, c cached) error {
