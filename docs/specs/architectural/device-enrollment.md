@@ -5,7 +5,7 @@ owner:
   - Firas Abuzaid
 created: 2026-10-24
 updated: 2026-12-29
-version: 9
+version: 10
 affects:
   - internal/queue/*.go
   - internal/enroll/*.go
@@ -36,7 +36,7 @@ Governs how a device obtains its device key: the enrollment token an admin mints
 - `token-org-admin-only`(built): Only an admin of a token's organization can mint, list, or revoke its enrollment tokens; a Neo.Tax super user impersonating that admin cannot.
   - status-reason: unmerged: built in platform-new #5737, stacked on #5601, both still open; tested in projects/server/test/test-new/harness-ingest/harness-enrollment-tokens.resolver.spec.ts, and platform-new's docs/specs/product/platform/ai-tokens-enrollment.spec.md owns the admin experience
 - `device-key-scope`(built): A device key authorizes session ingest, the telemetry credential exchange, and the Gateway key exchange for that device. Its scope excludes other Neo.Tax resources.
-  - status-reason: unmerged: built in platform-new #5601, which is still open, and tested there in projects/server/test/test-new/harness-ingest/harness-ingest.controller.spec.ts; only the harness ingest route looks a credential up in harness_devices
+  - status-reason: unmerged: platform-new #6067 implements the Gateway key exchange in projects/server/src/harness-ingest/harness-ingest.controller.ts. Merged platform-new #5601 implements session ingest and merged #5743 implements the telemetry credential exchange in the same controller. These three routes authenticate with the device key.
 - `device-key-revocable-individually`(built): Revoking one device key does not affect any other device key, including others minted from the same enrollment token.
   - status-reason: unmerged: built in platform-new #5601, which is still open, and tested there in projects/server/test/test-new/harness-ingest/harness-ingest.controller.spec.ts
 - `one-key-per-device`(tested): A device holds exactly one device key; enrolling again replaces it.
