@@ -24,7 +24,7 @@ go run ./cmd/privacy-statement      # the privacy statement, generated from the 
 
 ## How it works
 
-1. An admin mints an enrollment token in Neo.Tax. An engineer runs `/neo-tax:login` in their harness, pastes it, and confirms their email. The device receives its own key, scoped to session ingest only.
+1. An admin mints an enrollment token in Neo.Tax. An engineer runs `/neo-tax:login` in their harness, pastes it, and confirms their email. The device receives its own key to submit session events and to request its telemetry credential or Gateway key when configured.
 2. The harness's lifecycle hooks exec the agent with the hook name on the command line and the harness payload on stdin. The agent reads the session transcript from its last cursor and emits one event per assistant turn: token usage by cache tier, model, repository, branch, and head commit.
 3. Events pass through the allowlist, queue to disk, and flush in batches. Neo.Tax joins each session to a pull request by repository and branch, then to a ticket through its existing PR links, and prices each turn.
 
