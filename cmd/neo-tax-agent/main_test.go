@@ -176,7 +176,9 @@ func TestOtelHeadersCommand(t *testing.T) {
 // @spec: managed-gateway-key#gateway-key-command
 // @spec: managed-gateway-key#refusals-reported
 func TestGatewayKeyCommand(t *testing.T) {
-	startBackfill = func(string, bool) error { return nil }
+	previousStartBackfill := startBackfill
+	t.Cleanup(func() { startBackfill = previousStartBackfill })
+	startBackfill = func(string, string, bool) error { return nil }
 	srv := httptest.NewServer(fakeingest.New(fakeingest.Options{}))
 	defer srv.Close()
 	dir := t.TempDir()
