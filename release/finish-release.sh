@@ -1,12 +1,12 @@
 #!/bin/sh
-# Finishes a release that scripts/prepare-release.sh started: once the
+# Finishes a release that release/prepare-release.sh started: once the
 # release workflow has published the tag and installed it the way a fleet
 # does, and CI on the release commit is green, fast-forwards main to the
 # tagged commit. Engineers read the marketplace from main, so this push is
 # what points every install and auto-update at the release. GitHub marks the
 # release pull request merged when its head lands on main.
 #
-#   scripts/finish-release.sh [vX.Y.Z]
+#   release/finish-release.sh [vX.Y.Z]
 #
 # Finishes the newest v* tag when none is given. Only an organization admin
 # can run it to the end: main's ruleset takes changes only through a
@@ -45,7 +45,7 @@ fi
 # published but unpinned, and the next release, which starts from this tag's
 # version, supersedes it and closes its pull request.
 [ "$(git rev-parse "$sha^")" = "$main" ] ||
-  die "main has moved since $tag was prepared, so it can no longer be fast-forwarded to $short; cut the next release with scripts/prepare-release.sh, which supersedes $tag"
+  die "main has moved since $tag was prepared, so it can no longer be fast-forwarded to $short; cut the next release with release/prepare-release.sh, which supersedes $tag"
 
 run=$(gh run list --workflow release.yml --branch "$tag" --limit 1 --json status,conclusion,url \
   --jq '.[0] | "\(.status)/\(.conclusion) \(.url)"')

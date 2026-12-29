@@ -2,7 +2,6 @@ package claudecode
 
 import (
 	"bufio"
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -17,19 +16,14 @@ import (
 	"time"
 
 	"github.com/neo-tax/harness-plugins/contract"
+	"github.com/neo-tax/harness-plugins/internal/adapter"
 	"github.com/neo-tax/harness-plugins/internal/cursor"
-	"github.com/neo-tax/harness-plugins/internal/gitident"
 )
 
 // Context is what a hook knows besides the transcript.
 type Context struct {
-	DeviceID     string
-	AgentVersion string
-	SessionID    string
-	Now          time.Time
-	// Git is the working directory's identity at hook time; its branch is
-	// the fallback for turns whose line records none.
-	Git gitident.Identity
+	// Git's branch is the fallback for turns whose line records none.
+	adapter.Context
 	// copied, set by a backfill for a fork's main transcript, holds the line
 	// uuids Claude Code copied from the parent session's transcript; their
 	// turns and pull request links are the parent's.
@@ -37,14 +31,7 @@ type Context struct {
 }
 
 func (c Context) envelope(version string) contract.Envelope {
-	var v *string
-	if version != "" {
-		v = &version
-	}
-	return contract.Envelope{
-		ContractVersion: contract.Version, DeviceID: c.DeviceID, Harness: Harness, HarnessVersion: v,
-		AgentVersion: c.AgentVersion, SessionID: c.SessionID, SentAt: c.Now.UTC(),
-	}
+	return c.Envelope(Harness, version)
 }
 
 // line is the subset of a transcript line the parser decodes. Message
@@ -222,16 +209,9 @@ func copiedFromParent(c cursor.Cursor, l line) bool {
 // firstLineID is a short hash of a file's first line, capped at its first
 // 4 KB, or "" when the file has neither a complete first line nor 4 KB.
 func firstLineID(f *os.File) string {
-	buf := make([]byte, 4<<10)
+	buf := make([]byte, adapter.HeadSize)
 	n, _ := io.ReadFull(io.NewSectionReader(f, 0, int64(len(buf))), buf)
-	buf = buf[:n]
-	if i := bytes.IndexByte(buf, '\n'); i >= 0 {
-		buf = buf[:i+1]
-	} else if n < cap(buf) {
-		return ""
-	}
-	sum := sha256.Sum256(buf)
-	return hex.EncodeToString(sum[:8])
+	return adapter.FirstLineID(buf[:n])
 }
 
 // turn builds a session.turn from the first line of an assistant message.

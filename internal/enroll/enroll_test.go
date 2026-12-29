@@ -34,6 +34,8 @@ type fixture struct {
 	enrollGate chan chan struct{}
 	gitDir     string
 	notice     string
+	// harnessName and retry, when set, log in as that harness.
+	harnessName, retry string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -73,6 +75,8 @@ func (f *fixture) opts(token, email string) enroll.Options {
 		AccountEmail: func() string { return "account@example.com" },
 		Out:          &f.out,
 		Notice:       f.notice,
+		HarnessName:  f.harnessName,
+		Retry:        f.retry,
 	}
 }
 

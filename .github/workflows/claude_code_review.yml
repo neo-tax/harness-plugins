@@ -18,10 +18,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
-    # Skip draft PRs and PRs with the "skip ai review" label
+    # Skip draft PRs, PRs with the "skip ai review" label, and release PRs,
+    # whose only change is the version bump
     if: |
       github.event.pull_request.draft == false &&
-      !contains(github.event.pull_request.labels.*.name, 'skip ai review')
+      !contains(github.event.pull_request.labels.*.name, 'skip ai review') &&
+      !startsWith(github.head_ref, 'release/')
 
     permissions:
       contents: read

@@ -16,6 +16,7 @@ import (
 
 	"github.com/gofrs/flock"
 	"github.com/neo-tax/harness-plugins/internal/adapter/claudecode"
+	"github.com/neo-tax/harness-plugins/internal/backfill"
 	"github.com/neo-tax/harness-plugins/internal/cursor"
 )
 
@@ -98,7 +99,7 @@ func TestSecondBackfillExits(t *testing.T) {
 		t.Fatal("setup")
 	}
 	defer l.Unlock()
-	if _, err := h.backfill(root); !errors.Is(err, claudecode.ErrBackfillRunning) {
+	if _, err := h.backfill(root); !errors.Is(err, backfill.ErrRunning) {
 		t.Fatalf("err %v", err)
 	}
 	if len(h.recorded()) != 0 {
@@ -150,7 +151,7 @@ func TestHookAfterBackfillSendsOnlyNewTurns(t *testing.T) {
 func TestBackfillRequiresAnEnrolledDevice(t *testing.T) {
 	h := newHookEnv(t, false)
 	root := projects(t, h.repo)
-	if _, err := h.backfill(root); !errors.Is(err, claudecode.ErrCannotSend) {
+	if _, err := h.backfill(root); !errors.Is(err, backfill.ErrCannotSend) {
 		t.Fatalf("not enrolled: %v", err)
 	}
 	paths, _ := filepath.Glob(filepath.Join(h.data, "queue", "*.jsonl"))
@@ -235,7 +236,7 @@ func TestBackfillWaitsOutBackoff(t *testing.T) {
 	if !strings.Contains(out, want) || strings.Contains(out, "paused") {
 		t.Errorf("output %q", out)
 	}
-	if st, _ := claudecode.ReadBackfillStatus(h.data); st.Paused || st.Resume != nil || st.Sessions != n {
+	if st, _ := backfill.ReadStatus(h.data); st.Paused || st.Resume != nil || st.Sessions != n {
 		t.Errorf("status %+v", st)
 	}
 }
@@ -258,7 +259,7 @@ func TestBackfillPausesWhenWaitBudgetIsSpent(t *testing.T) {
 	if !strings.Contains(out, "paused") || !strings.Contains(out, "1 sessions") || !strings.Contains(out, "again later") {
 		t.Fatalf("output %q", out)
 	}
-	st, _ := claudecode.ReadBackfillStatus(h.data)
+	st, _ := backfill.ReadStatus(h.data)
 	if !st.Paused || st.FinishedAt.IsZero() || st.Sessions != 1 || st.Resume == nil || st.Resume.AtBoundary != 1 {
 		t.Fatalf("status %+v", st)
 	}
@@ -275,7 +276,7 @@ func TestBackfillResumesAfterPause(t *testing.T) {
 	proj := filepath.Join(root, "projects", "-many")
 	fault(t, h, "server_error", 1000)
 	h.backfillWaiting(root, 1500, time.Minute, false)
-	st, _ := claudecode.ReadBackfillStatus(h.data)
+	st, _ := backfill.ReadStatus(h.data)
 	if !st.Paused || st.Resume == nil || st.Sessions == 0 || st.Sessions >= n {
 		t.Fatalf("setup: status %+v", st)
 	}
@@ -318,7 +319,7 @@ func TestBackfillResumesAfterPause(t *testing.T) {
 	if c := cursor.Open(h.data).Get(filepath.Join(proj, fmt.Sprintf("00000000-0000-4000-8000-%012d.jsonl", n-1))); c.Offset == 0 {
 		t.Error("oldest transcript's cursor not advanced by the resumed run")
 	}
-	if st, _ := claudecode.ReadBackfillStatus(h.data); st.Paused || st.Resume != nil || st.Sessions != n {
+	if st, _ := backfill.ReadStatus(h.data); st.Paused || st.Resume != nil || st.Sessions != n {
 		t.Errorf("status %+v", st)
 	}
 }
@@ -332,7 +333,7 @@ func TestBackfillResumesAfterBeingKilled(t *testing.T) {
 	root := manySessions(t, h.repo, n)
 	fault(t, h, "server_error", 1000)
 	h.backfillWaiting(root, 1500, time.Minute, false)
-	st, _ := claudecode.ReadBackfillStatus(h.data)
+	st, _ := backfill.ReadStatus(h.data)
 	if st.Resume == nil {
 		t.Fatalf("setup: status %+v", st)
 	}
@@ -372,7 +373,7 @@ func TestBackfillRestartIgnoresResumePoint(t *testing.T) {
 	root := manySessions(t, h.repo, n)
 	fault(t, h, "server_error", 1000)
 	h.backfillWaiting(root, 1, time.Minute, false)
-	if st, _ := claudecode.ReadBackfillStatus(h.data); st.Resume == nil {
+	if st, _ := backfill.ReadStatus(h.data); st.Resume == nil {
 		t.Fatalf("setup: status %+v", st)
 	}
 	fault(t, h, "", 0)
@@ -403,7 +404,7 @@ func TestBackfillResumesWithinTiedModificationTimes(t *testing.T) {
 	}
 	fault(t, h, "server_error", 1000)
 	h.backfillWaiting(root, 1500, time.Minute, false)
-	st, _ := claudecode.ReadBackfillStatus(h.data)
+	st, _ := backfill.ReadStatus(h.data)
 	if st.Resume == nil || st.Resume.AtBoundary == 0 || st.Resume.AtBoundary >= n {
 		t.Fatalf("setup: status %+v", st)
 	}
@@ -416,7 +417,7 @@ func TestBackfillResumesWithinTiedModificationTimes(t *testing.T) {
 	if len(opened) != n {
 		t.Fatalf("sent %d of %d", len(opened), n)
 	}
-	if st, _ := claudecode.ReadBackfillStatus(h.data); st.Sessions != n {
+	if st, _ := backfill.ReadStatus(h.data); st.Sessions != n {
 		t.Errorf("counted %d sessions, want %d", st.Sessions, n)
 	}
 }
@@ -446,7 +447,7 @@ func TestBackfillRecordsStatus(t *testing.T) {
 	h := newHookEnv(t, true)
 	root := projects(t, h.repo)
 	h.backfill(root)
-	st, err := claudecode.ReadBackfillStatus(h.data)
+	st, err := backfill.ReadStatus(h.data)
 	if err != nil || st.StartedAt.IsZero() || st.FinishedAt.IsZero() || st.Sessions != 2 {
 		t.Fatalf("%+v %v", st, err)
 	}
@@ -462,10 +463,10 @@ func TestBackfillStopsWhenKeyRejected(t *testing.T) {
 		DataDir: h.data, ConfigDir: root, AgentVersion: "v", Now: func() time.Time { return h.now },
 		HTTP: &http.Client{Timeout: 5 * time.Second}, QueueLimit: 1,
 	})
-	if !errors.Is(err, claudecode.ErrCannotSend) {
+	if !errors.Is(err, backfill.ErrCannotSend) {
 		t.Fatalf("err %v", err)
 	}
-	st, _ := claudecode.ReadBackfillStatus(h.data)
+	st, _ := backfill.ReadStatus(h.data)
 	if st.FinishedAt.IsZero() || !st.Paused || st.Sessions != 1 {
 		t.Fatalf("status %+v", st)
 	}

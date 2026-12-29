@@ -168,7 +168,7 @@ func TestAffectsGlobsMatch(t *testing.T) {
 // @spec: test-and-release#unit-coverage
 func TestUnitCoverage(t *testing.T) {
 	reqs, _ := loadSpecs(t)
-	for _, spec := range []string{"claude-code-transcript-parser", "repo-and-branch-identity", "event-queue-and-backfill", "field-allowlist"} {
+	for _, spec := range []string{"claude-code-transcript-parser", "repo-and-branch-identity", "event-queue-and-backfill", "field-allowlist", "codex-adapter"} {
 		for key, r := range reqs {
 			if r.spec != spec {
 				continue

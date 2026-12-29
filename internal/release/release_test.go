@@ -243,3 +243,46 @@ func TestBumpStartsFromNewestTag(t *testing.T) {
 		}
 	}
 }
+
+// withCodex adds the Codex plugin and its marketplace, pinned like the
+// Claude Code one, to a repository layout.
+func withCodex(t *testing.T, root, version string) {
+	t.Helper()
+	write(t, root, "plugins/codex/.codex-plugin/plugin.json", map[string]any{"name": "neo-tax", "version": version})
+	src := defaultSource("v" + version)
+	src["path"] = "plugins/codex"
+	write(t, root, ".agents/plugins/marketplace.json", map[string]any{
+		"name": "neo-tax-plugins", "metadata": map[string]any{"version": version},
+		"plugins": []any{map[string]any{"name": "neo-tax", "version": version, "source": src}},
+	})
+}
+
+// The Codex marketplace and plugin are released with the Claude Code ones:
+// a bump moves and pins both, and a check fails when either disagrees.
+// @spec: codex-adapter#codex-marketplace
+// @spec: test-and-release#manifest-version-matches-tag
+// @spec: test-and-release#release-bumps-version
+func TestCodexMarketplaceReleasedTogether(t *testing.T) {
+	root := repo(t, layout{version: "0.2.0"})
+	withCodex(t, root, "0.2.0")
+	tag, err := release.Bump(root, "minor", "")
+	if err != nil || tag != "v0.3.0" {
+		t.Fatalf("bump: %q, %v", tag, err)
+	}
+	for _, path := range []string{".agents/plugins/marketplace.json", "plugins/codex/.codex-plugin/plugin.json"} {
+		b, _ := os.ReadFile(filepath.Join(root, path))
+		if !strings.Contains(string(b), `"0.3.0"`) || strings.Contains(string(b), "0.2.0") {
+			t.Fatalf("%s not bumped:\n%s", path, b)
+		}
+	}
+	b, _ := os.ReadFile(filepath.Join(root, ".agents/plugins/marketplace.json"))
+	if !strings.Contains(string(b), `"v0.3.0"`) {
+		t.Fatalf("Codex marketplace not pinned:\n%s", b)
+	}
+
+	stale := repo(t, layout{version: "0.2.0"})
+	withCodex(t, stale, "0.1.0")
+	if err := release.Check(stale, "v0.2.0"); err == nil || !strings.Contains(err.Error(), ".agents/plugins/marketplace.json") {
+		t.Fatalf("check passed a stale Codex marketplace: %v", err)
+	}
+}

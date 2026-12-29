@@ -4,7 +4,7 @@ kind: architectural
 owner:
   - Firas Abuzaid
 created: 2026-10-24
-updated: 2026-11-18
+updated: 2026-12-12
 version: 8
 affects:
   - internal/allowlist/*.go
@@ -17,6 +17,8 @@ affects:
   - internal/queue/*.go
   - contract/contract.go
   - internal/adapter/claudecode/hooks.go
+  - internal/adapter/codex/hooks.go
+
 ---
 
 # Field allowlist
