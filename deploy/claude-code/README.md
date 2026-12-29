@@ -52,6 +52,7 @@ If Neo.Tax runs a Managed gateway for your organization, use device management t
 - **`ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are set empty.** Claude Code prefers either over `apiKeyHelper`, so an engineer's own Anthropic key would otherwise be sent to OpenRouter instead of the Gateway key.
 - **Deliver it through device management (Option 2), not the admin console.** Claude Code skips server-managed settings once `ANTHROPIC_BASE_URL` points at a gateway or an `apiKeyHelper` is set.
 - **On Windows**, use `"apiKeyHelper": "\"%USERPROFILE%\\.claude\\plugins\\data\\neo-tax-neo-tax-plugins\\bin\\neo-tax-agent.cmd\" gateway-key"`, for the same reason as `otelHeadersHelper` above.
+- **With a custom `CLAUDE_CONFIG_DIR`**, point both `apiKeyHelper` and `otelHeadersHelper` at the executable under `<CLAUDE_CONFIG_DIR>/plugins/data/neo-tax-neo-tax-plugins/bin/` using the device's actual path. Use `neo-tax-agent` on macOS, Linux, and WSL, and `neo-tax-agent.cmd` on Windows. Apply those values through device management before enabling the Managed gateway on those devices.
 
 If Claude Code already uses the Managed gateway and the device needs enrollment or re-enrollment, run the agent from a terminal. These commands use the default Claude Code data directory and prompt for the enrollment token and email.
 
