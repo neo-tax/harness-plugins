@@ -9,7 +9,7 @@ v0.1 is released. The agent (`cmd/neo-tax-agent`), the wire contract (`contract/
 ```
 go test ./...                       # unit, contract, fixture, end-to-end, and spec-traceability tests
 go run ./cmd/fake-ingest -record -  # see exactly what the plugin sends
-go run ./cmd/privacy-statement      # the privacy statement, generated from the field allowlist
+go run ./cmd/privacy-statement > PRIVACY.md
 ```
 
 ## What ships
@@ -28,7 +28,7 @@ go run ./cmd/privacy-statement      # the privacy statement, generated from the 
 2. The harness's lifecycle hooks exec the agent with the hook name on the command line and the harness payload on stdin. The agent reads the session transcript from its last cursor and emits one event per assistant turn: token usage by cache tier, model, repository, branch, and head commit.
 3. Events pass through the allowlist, queue to disk, and flush in batches. Neo.Tax joins each session to a pull request by repository and branch, then to a ticket through its existing PR links, and prices each turn.
 
-The published privacy statement's session-event and enrollment sections are generated from the allowlist in the agent and the contract, so they cannot drift; its telemetry section is kept by hand from the endpoint's mappings. With telemetry enabled, Claude Code's own exporter also sends its usage telemetry to Neo.Tax directly, without passing through the agent; platform-new's `docs/specs/architectural/platform/otlp-ingest.spec.md` governs what that path keeps, and `docs/specs/architectural/claude-code-telemetry-export.md` what this repository ships for it.
+The published privacy statement's session-event and enrollment sections are generated from the agent's allowlist and the wire contract. Update the telemetry section when the endpoint mappings change. Update the Managed gateway section when model routing, logging, or administrator access changes, as described in `managed-gateway-key#privacy-statement-covers-gateway`. Regenerate the published statement after either update. With telemetry enabled, Claude Code's own exporter also sends its usage telemetry to Neo.Tax directly, without passing through the agent; platform-new's `docs/specs/architectural/platform/otlp-ingest.spec.md` governs what that path keeps, and `docs/specs/architectural/claude-code-telemetry-export.md` what this repository ships for it.
 
 ## Reading this repository
 

@@ -72,7 +72,7 @@ The exporter settings are explicit because Claude Code's defaults do not match t
 
 The managed settings set no minimum Claude Code version. Claude Code's managed `requiredMinimumVersion` makes an older Claude Code refuse to start, which would stop an engineer's work over a telemetry gap, and `minimumVersion` only stops auto-updates from going lower, so it would not move an older install forward. An older exporter costs only the repo on its telemetry-only turns; a turn the plugin also reported takes its repo from the plugin.
 
-The privacy statement's telemetry section is written by hand, unlike the rest of the statement, because what the endpoint keeps is decided by mappings in platform-new. It lists the attributes Claude Code's mapping keeps and is changed in the same release as the mapping.
+The privacy statement's telemetry section is written by hand because what the endpoint keeps is decided by mappings in platform-new. It lists the attributes Claude Code's mapping keeps and is changed in the same release as the mapping.
 
 The managed settings leave Claude Code's content switches off, so on that configuration content does not leave the machine at all. The server's own allowlist (`otlp-ingest#server-allowlist`) covers an admin who turns them on, so this repository's guarantee is about what Neo.Tax ships, not about what arrives.
 
