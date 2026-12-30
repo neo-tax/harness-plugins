@@ -1,0 +1,16 @@
+{
+  "otelHeadersHelper": "\"$HOME/.claude/plugins/data/neo-tax-neo-tax-plugins/bin/neo-tax-agent\" otel-headers",
+  "apiKeyHelper": "\"$HOME/.claude/plugins/data/neo-tax-neo-tax-plugins/bin/neo-tax-agent\" gateway-key",
+  "env": {
+    "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+    "OTEL_LOGS_EXPORTER": "otlp",
+    "OTEL_METRICS_EXPORTER": "otlp",
+    "OTEL_EXPORTER_OTLP_ENDPOINT": "https://api.neo.tax/otlp",
+    "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json",
+    "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": "delta",
+    "OTEL_METRICS_INCLUDE_REPOSITORY": "true",
+    "ANTHROPIC_BASE_URL": "https://openrouter.ai/api",
+    "ANTHROPIC_API_KEY": "",
+    "ANTHROPIC_AUTH_TOKEN": ""
+  }
+}

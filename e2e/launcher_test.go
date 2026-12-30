@@ -253,6 +253,23 @@ func TestOtelHeadersThroughStableLink(t *testing.T) {
 	if !strings.HasPrefix(string(out), `{"Authorization":"Bearer ntc_`) {
 		t.Fatalf("stdout %q", out)
 	}
+
+	// apiKeyHelper runs gateway-key through the same stable link, even
+	// when Claude Code inherits another plugin's data directory.
+	// @spec: managed-gateway-key#stable-helper-path-for-gateway-key
+	keyHelper := exec.Command(filepath.Join(bin, "neo-tax-agent"), "gateway-key")
+	otherPlugin := t.TempDir()
+	keyHelper.Env = append(helper.Env, "CLAUDE_PLUGIN_DATA="+otherPlugin)
+	key, err := keyHelper.Output()
+	if err != nil {
+		t.Fatalf("gateway-key: %v", err)
+	}
+	if !strings.HasPrefix(string(key), "sk-or-v1-fake-") {
+		t.Fatalf("stdout %q", key)
+	}
+	if entries, err := os.ReadDir(otherPlugin); err != nil || len(entries) != 0 {
+		t.Fatalf("unexpected writes to the other plugin's data directory: %v %v", entries, err)
+	}
 }
 
 // Under Git Bash on Windows the launcher downloads the .exe and keeps a

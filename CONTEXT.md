@@ -42,7 +42,7 @@ The code that runs on an engineer's machine to observe AI coding sessions and re
 
 **Device**: One harness installation on one machine for one engineer, identified by a device id minted at enrollment.
 
-**Device key**: The credential a device holds after enrollment; it carries the engineer's confirmed email and authorizes session ingest only. _Avoid_: API key, token, machine key
+**Device key**: The credential a device holds after enrollment; it carries the engineer's confirmed email and authorizes session ingest and the device's telemetry credential and Gateway key exchanges. _Avoid_: API key, token, machine key
 
 **Enrollment**: The one-time exchange in which a device presents an enrollment token, the engineer confirms their email, and the device receives its device key. _Avoid_: login, registration, pairing
 
@@ -65,6 +65,10 @@ The code that runs on an engineer's machine to observe AI coding sessions and re
 **Ingest key**: The organization-level credential a source's exporter presents to the OTLP endpoint; it authorizes OTLP ingest only and identifies no device or engineer. _Avoid_: device key, API key, OTLP token
 
 **Telemetry credential**: From v1.0, the short-lived credential the agent obtains with the device key and hands to Claude Code's telemetry exporter through `otelHeadersHelper`, so telemetry is attributed to that device. _Avoid_: OTEL token, device token
+
+**Managed gateway**: An OpenRouter organization Neo.Tax runs for a customer, through which that customer's harnesses call models; Neo.Tax issues its keys and sets its spending limits. _Avoid_: proxy, OpenRouter account
+
+**Gateway key**: The key a device holds for calling models through its organization's Managed gateway, issued by Neo.Tax to the device and kept only on the device; the agent hands it to Claude Code through `apiKeyHelper`. _Avoid_: API key, OpenRouter key, device key
 
 **Wire contract**: The JSON Schema definitions of every request and response between the agent and Neo.Tax, owned by this repo and versioned by `contract_version`. _Avoid_: API, protocol, payload format
 

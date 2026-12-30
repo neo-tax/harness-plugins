@@ -32,6 +32,7 @@ import (
 	"github.com/neo-tax/harness-plugins/internal/backfill"
 	"github.com/neo-tax/harness-plugins/internal/cursor"
 	"github.com/neo-tax/harness-plugins/internal/enroll"
+	"github.com/neo-tax/harness-plugins/internal/gateway"
 	"github.com/neo-tax/harness-plugins/internal/telemetry"
 )
 
@@ -51,6 +52,8 @@ commands:
                reported; titles are shown here only and never sent
   otel-headers print the headers a harness's OTLP exporter sends, with a
                telemetry credential for this device (for otelHeadersHelper)
+  gateway-key  print this device's key for its organization's Managed
+               gateway (for apiKeyHelper)
   version      print the agent version
 `
 
@@ -77,6 +80,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return sessions(args[1:], stdout, stderr)
 	case "otel-headers":
 		return otelHeaders(args[1:], stdout, stderr)
+	case "gateway-key":
+		return gatewayKey(args[1:], stdout, stderr)
 	default:
 		fmt.Fprint(stderr, usage)
 		return 2
@@ -170,6 +175,71 @@ func otelHeadersFailure(err error) string {
 	switch {
 	case errors.Is(err, enroll.ErrNotEnrolled), errors.Is(err, telemetry.ErrNeedsEnrollment),
 		errors.Is(err, telemetry.ErrKeyRejected), errors.Is(err, telemetry.ErrUnavailable):
+		return err.Error()
+	default:
+		return "could not read this device's enrollment"
+	}
+}
+
+// gatewayKey prints the device's Gateway key alone, for Claude Code's
+// apiKeyHelper. On failure it prints nothing and exits 1, so Claude Code
+// reports an authentication failure rather than calling with a stale key.
+//
+// @spec: managed-gateway-key#gateway-key-command
+// @spec: managed-gateway-key#refusals-reported
+// @spec: managed-gateway-key#stable-helper-path-for-gateway-key
+func gatewayKey(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("gateway-key", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	dir := fs.String("data-dir", "", "plugin data directory (default $NEO_TAX_DATA_DIR, then this binary's install directory, then $CLAUDE_PLUGIN_DATA)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	d := *dir
+	if d == "" {
+		d = os.Getenv("NEO_TAX_DATA_DIR")
+	}
+	if d == "" {
+		// apiKeyHelper may inherit another plugin's environment.
+		d = executableDataDir()
+	}
+	if d == "" {
+		d = os.Getenv("CLAUDE_PLUGIN_DATA")
+	}
+	if d == "" {
+		fmt.Fprintln(stderr, "neo-tax-agent: no agent data directory; pass --data-dir")
+		return 1
+	}
+	// Claude Code waits on this command before its first call, so a hung
+	// server must not stall it.
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	key, err := gateway.Key(ctx, gateway.Options{DataDir: d, HTTP: &http.Client{Timeout: 10 * time.Second}})
+	if err != nil {
+		reason := gatewayKeyFailure(err)
+		agent.Logf(d, "gateway-key failed: %s", reason)
+		fmt.Fprintln(stderr, "neo-tax-agent:", reason)
+		// @spec: managed-gateway-key#terminal-enrollment
+		switch {
+		case errors.Is(err, enroll.ErrNotEnrolled), errors.Is(err, gateway.ErrNeedsEnrollment),
+			errors.Is(err, gateway.ErrKeyRejected):
+			fmt.Fprintln(stderr, "Run in a terminal:", terminalCommand(claudecode.Harness, d, os.Getenv("NEO_TAX_SERVER")))
+		}
+		return 1
+	}
+	io.WriteString(stdout, key)
+	return 0
+}
+
+// gatewayKeyFailure is the reason gateway-key failed, in words that carry no
+// path or key, for the log and Claude Code's warning.
+func gatewayKeyFailure(err error) string {
+	switch {
+	case errors.Is(err, enroll.ErrNotEnrolled):
+		return "this device is not enrolled"
+	case errors.Is(err, gateway.ErrNeedsEnrollment), errors.Is(err, gateway.ErrKeyRejected),
+		errors.Is(err, gateway.ErrGatewayOff),
+		errors.Is(err, gateway.ErrRateLimited), errors.Is(err, gateway.ErrUnavailable):
 		return err.Error()
 	default:
 		return "could not read this device's enrollment"

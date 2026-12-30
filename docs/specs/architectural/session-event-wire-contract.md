@@ -4,8 +4,8 @@ kind: architectural
 owner:
   - Firas Abuzaid
 created: 2026-10-24
-updated: 2026-12-14
-version: 16
+updated: 2026-12-29
+version: 17
 affects:
   - contract/*.schema.json
   - contract/*.go
@@ -29,12 +29,12 @@ The plugin's ingest endpoint is one of Neo.Tax's two entry points into the sessi
 ## Requirements
 
 - `schema-is-source-of-truth`(tested): Every request and response body is defined by a JSON Schema document in this repository's contract directory, and no Go type or TypeScript type is authoritative over it.
-- `five-schema-documents`(tested): The contract consists of five schema documents: session event, ingest request, ingest response, enrollment, and telemetry credential.
+- `six-schema-documents`(tested): The contract consists of six schema documents: session event, ingest request, ingest response, enrollment, telemetry credential, and Gateway key.
 - `contract-version-on-every-request`(tested): Every request carries a `contract_version` string, and the server rejects a version it does not accept with a response that names the versions it does.
 - `breaking-change-is-new-version`(built): A change that would make a previously valid request invalid, or change the meaning of an existing field, is published under a new `contract_version`; additive optional fields are not.
   - status-reason: contract.Version in contract/contract.go names the published version; whether a schema change is breaking is decided in review, not by a test
 - `previous-version-accepted`(built): The server accepts the previous `contract_version` until every published plugin release has moved to the current one.
-  - status-reason: unmerged: built in platform-new #5601, which is still open, in projects/server/src/harness-ingest/harness-contract.ts (ACCEPTED_CONTRACT_VERSIONS); only version 1 exists so far
+  - status-reason: implemented in merged platform-new #5601 in projects/server/src/harness-ingest/harness-contract.ts (ACCEPTED_CONTRACT_VERSIONS); only version 1 exists so far
 - `event-kinds`(tested): A session event has exactly one of the kinds `session.opened`, `session.turn`, `session.pr_linked`, or `session.closed`.
 - `envelope-fields`(tested): Every session event carries `contract_version`, `device_id`, `harness`, `harness_version`, `agent_version`, `session_id`, `event_kind`, and `sent_at`, and no other envelope field.
 - `opened-fields`(built): A `session.opened` event carries `started_at`, `entrypoint`, `source`, `repo`, `branch`, `head_sha`, and `dropped_events`.
@@ -53,25 +53,27 @@ The plugin's ingest endpoint is one of Neo.Tax's two entry points into the sessi
 - `repo-shape`(tested): `repo` is either null or an object of `host`, `owner`, and `name`, each lowercase.
 - `subagent-turns-belong-to-parent`(tested): A turn produced by a subagent carries the parent session's `session_id` and a non-null `subagent_id`; a main-thread turn carries a null `subagent_id`.
 - `idempotency-key`(built): The server treats two `session.turn` events with the same `device_id` and `message_id` as the same event whatever their `session_id`, so a forked session that re-sends its parent's turns under its own id adds nothing, and which session keeps them is `shared-event-owner`; a `session.closed` is the same event as another with the same `device_id`, `session_id`, and `ended_at`, so a resumed session's later close is kept; a `session.opened` is the same as another with the same `device_id` and `session_id`.
-  - status-reason: unmerged: built in platform-new #5601, which is still open, in libs/ai-tokens/src/domain/src/harness-session-event/session-event-idempotency.ts, and tested there in projects/server/test/test-new/harness-ingest/harness-ingest.controller.spec.ts (a fork's copies of its parent's turns count as duplicates)
+  - status-reason: implemented in merged platform-new #5601 in libs/ai-tokens/src/domain/src/harness-session-event/session-event-idempotency.ts, and tested there in projects/server/test/test-new/harness-ingest/harness-ingest.controller.spec.ts (a fork's copies of its parent's turns count as duplicates)
 - `opened-before-turns`(built): An agent sends a session's `session.opened` before any of that session's other events, or not at all.
   - status-reason: a backfill emits each session's `session.opened` ahead of its turns, tested by TestBackfillEmitsEveryTranscriptNewestFirst; on the hook path it holds because `SessionStart` queues the `session.opened` before the first `Stop` queues a turn and the queue is flushed oldest first by one flusher, both hooks are async and no test pins their order, but each queues under the cursor lock, and the first `Stop` comes a prompt and a model reply after `SessionStart`, so a turn is queued first only if `SessionStart` stalls for longer than that reply; even then the owner is wrong only if a fork's copy of that turn arrives between the turn and its `session.opened`
 - `shared-event-owner`(built): When a `session.turn` arrives that another session already reported, the server keeps whichever of the stored copy and the new one belongs to the better-ranked session and drops the other: a session whose `session.opened` has a `source` other than fork, then the earliest `started_at`, then the lowest `session_id`. A session whose `session.opened` has not arrived ranks after every session whose has. Because of `opened-before-turns`, the owner does not depend on the order the copies arrive in.
-  - status-reason: unmerged: built in platform-new #5601, which is still open, in libs/ai-tokens/src/domain/src/harness-session-event/session-event-owner.ts (`fileSharedTurns`), and tested there in libs/ai-tokens/src/domain/test/harness-session-event/file-shared-turns.spec.ts and projects/server/test/test-new/harness-ingest/harness-ingest.controller.spec.ts; the fake ingest server does the same in internal/fakeingest/owners.go, tested in internal/fakeingest/server_test.go
+  - status-reason: implemented in merged platform-new #5601 in libs/ai-tokens/src/domain/src/harness-session-event/session-event-owner.ts (`fileSharedTurns`), and tested there in libs/ai-tokens/src/domain/test/harness-session-event/file-shared-turns.spec.ts and projects/server/test/test-new/harness-ingest/harness-ingest.controller.spec.ts; the fake ingest server does the same in internal/fakeingest/owners.go, tested in internal/fakeingest/server_test.go
 - `batched-ingest`(tested): An ingest request carries an ordered array of between 1 and 500 session events.
 - `ingest-response-per-event`(tested): An ingest response reports, for the batch as a whole, how many events were accepted, how many were duplicates, and the index and reason of each event rejected for schema reasons.
 - `schema-rejection-is-partial`(built): A schema-invalid event in a batch does not cause the server to reject the valid events in the same batch.
-  - status-reason: unmerged: built in platform-new #5601, which is still open, and tested there in projects/server/test/test-new/harness-ingest/harness-ingest.controller.spec.ts
+  - status-reason: implemented in merged platform-new #5601 and tested there in projects/server/test/test-new/harness-ingest/harness-ingest.controller.spec.ts
 - `enrollment-request`(tested): An enrollment request carries the enrollment token, the confirmed email, `email_confirmed_by`, a device description (hostname, OS, architecture, harness, harness version, agent version), and `contract_version`.
 - `enrollment-response`(built): A successful enrollment response carries `device_id`, the device key, and the ingest base URL the device is to use.
   - status-reason: the enrollment schema's response requires exactly these; TestEnrollmentAndIngestShapes proves only that a Go response with them validates, and no test compares the schema to this list
 - `email-confirmed-by-values`(tested): `email_confirmed_by` is one of `engineer` or `auto`.
 - `telemetry-credential-exchange`(tested): A device trades its device key, sent as the bearer token, for a telemetry credential by posting `contract_version` alone to `{ingest_base_url}/v1/telemetry-credentials`; a successful response carries `telemetry_credential` and `expires_at` and may carry other fields, and a 401 or 403 means the device key was refused, as on `/v1/events`. It is the agent's side of platform-new's `otlp-ingest#telemetry-credential-exchange`.
   - status-reason: contract/telemetry-credential.schema.json and `(*ingest.Client).TelemetryCredential`, tested in contract/types_test.go and internal/telemetry/credential_test.go against the fake ingest server; the server in platform-new #5743, merged and deployed, answers this shape and ignores the body, and does not yet vendor this schema (`platform-vendors-pinned-copy`)
+- `gateway-key-exchange`(tested): A device asks for a Gateway key by posting `contract_version` alone, with its device key as the bearer token, to `{ingest_base_url}/v1/gateway-key`; a successful response carries `gateway_key` and `base_url` and may carry other fields. A 401 means the device key was refused, a 403 that the organization's Managed gateway is not on, a 409 that an overlapping request on the same device was issued a newer key, and a 429 that the device has been issued too many keys. It is the agent's side of platform-new's `managed-gateway#key-for-device`.
+  - status-reason: contract/gateway-key.schema.json and `(*ingest.Client).GatewayKey`, tested in contract/types_test.go and internal/gateway/key_test.go against the fake ingest server; unmerged: the server is platform-new #6067, in projects/server/src/harness-ingest/harness-ingest.controller.ts, which answers this shape
 - `auth-errors-are-distinct`(built): The server distinguishes an invalid or revoked device key (401), a device key that is valid but not permitted to ingest (403), and a schema failure (422) by status code, because the agent reacts to each differently.
-  - status-reason: unmerged: built in platform-new #5601, which is still open, in projects/server/src/harness-ingest/harness-ingest.controller.ts; 401 and 422 are tested, 403 is reserved because a device has no state between live and revoked
+  - status-reason: implemented in merged platform-new #5601 in projects/server/src/harness-ingest/harness-ingest.controller.ts; 401 and 422 are tested, 403 is reserved because a device has no state between live and revoked
 - `platform-vendors-pinned-copy`(approved): Neo.Tax's server validates incoming requests against a vendored copy of these schemas, and a CI check in that repository fails when the copy differs from the tagged release it pins.
-  - status-reason: platform-new #5601, which is still open, vendors the schemas in projects/server/src/harness-ingest/contract/v1/ and validates every request against them in harness-contract.ts, recording the pinned commit in contract/README.md; no CI check there compares the copy with the pin yet, and no release of this repository has been tagged to pin
+  - status-reason: merged platform-new #5601 vendors the schemas in projects/server/src/harness-ingest/contract/v1/ and validates every request against them in harness-contract.ts, recording the pinned commit in contract/README.md. The PR did not add a CI check to compare the copy with the recorded pin
 - `fake-ingest-validates-same-schemas`(tested): The fake ingest server validates requests against the schema documents in this repository, not against a separate copy.
 
 ## Design Notes

@@ -66,13 +66,14 @@ func windowsEnv(home string) []string {
 // Bash as a hook would be, downloads and verifies the real agent .exe and
 // writes the .cmd shim; after login, cmd.exe runs the shim the way a
 // headers helper would, with no data directory and no plugin environment,
-// and gets a telemetry credential.
+// and gets a telemetry credential or a Gateway key.
 //
 // @spec: claude-code-telemetry-export#stable-helper-path
 // @spec: claude-code-telemetry-export#otel-headers-command
+// @spec: managed-gateway-key#stable-helper-path-for-gateway-key
 // @spec: test-and-release#launcher-download-verified
 // @spec: test-and-release#windows-helper-path-in-ci
-func TestWindowsLauncherShimServesOtelHeaders(t *testing.T) {
+func TestWindowsLauncherShimServesCredentialHelpers(t *testing.T) {
 	bash := gitBash(t)
 	agent, err := os.ReadFile(agentBin)
 	if err != nil {
@@ -102,8 +103,8 @@ func TestWindowsLauncherShimServesOtelHeaders(t *testing.T) {
 		t.Fatalf("no shim: %v", err)
 	}
 
-	helper := func() (stdout string, code int) {
-		cmd := exec.Command("cmd.exe", "/c", shim, "otel-headers")
+	helper := func(command string) (stdout string, code int) {
+		cmd := exec.Command("cmd.exe", "/c", shim, command)
 		cmd.Env = windowsEnv(home)
 		b, err := cmd.Output()
 		if ee, ok := err.(*exec.ExitError); ok {
@@ -116,8 +117,10 @@ func TestWindowsLauncherShimServesOtelHeaders(t *testing.T) {
 
 	// Before enrollment the shim passes the agent's failure through: no
 	// headers and a non-zero exit.
-	if got, code := helper(); code == 0 || strings.TrimSpace(got) != "" {
-		t.Fatalf("not enrolled: exit %d, stdout %q", code, got)
+	for _, command := range []string{"otel-headers", "gateway-key"} {
+		if got, code := helper(command); code == 0 || strings.TrimSpace(got) != "" {
+			t.Fatalf("%s without enrollment: exit %d, stdout %q", command, code, got)
+		}
 	}
 
 	login := exec.Command(agentBin, "login", "--data-dir", data, "--server", ingest.URL, "--token-stdin", "--email", "e@example.com")
@@ -127,12 +130,16 @@ func TestWindowsLauncherShimServesOtelHeaders(t *testing.T) {
 		t.Fatalf("login: %v: %s", err, out)
 	}
 
-	got, code := helper()
+	got, code := helper("otel-headers")
 	if code != 0 {
 		t.Fatalf("enrolled: exit %d, stdout %q", code, got)
 	}
 	var h map[string]string
 	if err := json.Unmarshal([]byte(got), &h); err != nil || !strings.HasPrefix(h["Authorization"], "Bearer ntc_") || len(h) != 1 {
 		t.Fatalf("stdout %q: %v", got, err)
+	}
+
+	if key, code := helper("gateway-key"); code != 0 || !strings.HasPrefix(key, "sk-or-v1-fake-") || strings.ContainsAny(key, " \r\n") {
+		t.Fatalf("gateway-key: exit %d, expected the key alone on stdout", code)
 	}
 }
