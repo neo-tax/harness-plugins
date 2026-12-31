@@ -28,10 +28,10 @@ GOTOOLCHAIN = "local"
 [follow_ups]
 teams = ["AIT"]
 
-# No [ci]: CI is GitHub Actions only, which the factory does not read yet (FAC-19).
+# No [ci]: CI is GitHub Actions only, which the factory reads by its defaults.
 
-# An install moves only when a release pins the marketplace on main to a new tag, so a merged change is
-# not live yet and no check on its commit says when it is: no `checks`, so a person says so.
+# The release branch is main. An install moves only once a release pins the marketplace on main to a
+# new tag, so a merged change reaches engineers with the next release.
 [production]
 branches = ["main"]
 
