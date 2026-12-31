@@ -5,6 +5,10 @@
 
 description = "The neo-tax plugin for AI coding tools: a Go agent binary, its JSON Schema wire contract, and per-harness adapters (Claude Code first) that report AI coding session metadata, never content, to Neo.Tax."
 
+# Releases are cut from main: an install moves once a release pins the marketplace on main to a new
+# tag, so a merged change reaches engineers with the next release.
+release_branches = ["main"]
+
 # One Go module at the root; Go is the only tool mise.toml pins. The Go module proxy is not on the
 # sandbox's allowlist, so the snapshot build (the one place with open egress) downloads every module
 # into the module cache in the sandbox home, and builds once to warm the build cache.
@@ -29,11 +33,6 @@ GOTOOLCHAIN = "local"
 teams = ["AIT"]
 
 # No [ci]: CI is GitHub Actions only, which the factory reads by its defaults.
-
-# The release branch is main. An install moves only once a release pins the marketplace on main to a
-# new tag, so a merged change reaches engineers with the next release.
-[production]
-branches = ["main"]
 
 # What carries risk here is what leaves an engineer's machine and what every install picks up. The
 # allowlist is the privacy statement, the contract is pinned by platform-new's server, and the
